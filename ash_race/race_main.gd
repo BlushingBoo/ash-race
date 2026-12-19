@@ -9,6 +9,9 @@ var ui
 var world_script
 
 var menu_button: Button
+var pause_button: Button
+var load_banner: CanvasLayer
+var mod_ready := false
 var race_active := false
 var race_scene_seen := false
 var practice_run := false
@@ -25,12 +28,19 @@ var log_lines: PackedStringArray = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	gen = load(MOD_DIR + "race_gen.gd").new()
+	var gen_script = load(MOD_DIR + "race_gen.gd")
 	world_script = load(MOD_DIR + "race_world.gd")
-	net = load(MOD_DIR + "race_net.gd").new()
+	var net_script = load(MOD_DIR + "race_net.gd")
+	var ui_script = load(MOD_DIR + "race_ui.gd")
+	if gen_script == null or world_script == null or net_script == null or ui_script == null:
+		_log("Ash Race failed to load. Scripts are missing from user://ash_race/")
+		_show_banner("Ash Race did not load. Reinstall the mod scripts.")
+		return
+	gen = gen_script.new()
+	net = net_script.new()
 	net.name = "Net"
 	add_child(net)
-	ui = load(MOD_DIR + "race_ui.gd").new()
+	ui = ui_script.new()
 	ui.name = "Ui"
 	add_child(ui)
 	_connect_ui()
@@ -39,7 +49,9 @@ func _ready() -> void:
 	net.standings_updated.connect(_refresh_results)
 	net.net_error.connect(_on_net_error)
 	net.peer_left.connect(_drop_ghost)
+	mod_ready = true
 	_log("Ash Race loaded for Idols of Ash %s" % ProjectSettings.get_setting("application/config/version"))
+	_show_banner("Ash Race loaded. Open it from the pause menu or the main menu.")
 	call_deferred("_bind_steam_when_ready")
 
 func _connect_ui() -> void:
@@ -64,9 +76,15 @@ func _bind_steam_when_ready() -> void:
 	_log("Steam is not active. Direct lobbies are still available.")
 
 func _process(delta: float) -> void:
+	if not mod_ready:
+		return
 	net.pump()
 	_ensure_menu_button()
+	_ensure_pause_button()
 	_watch_race_scene()
+	if ui.visible and not race_active:
+		Game.request_pause_next_frame()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not race_active:
 		return
 	_update_race(delta)
@@ -83,10 +101,60 @@ func _ensure_menu_button() -> void:
 	if list == null:
 		return
 	menu_button = Button.new()
-	menu_button.text = "Ash Race"
+	menu_button.text = "ASH RACE"
+	var begin := list.find_child("Begin", false, false)
+	if begin is Button:
+		menu_button.theme = begin.theme
+		menu_button.size_flags_horizontal = begin.size_flags_horizontal
 	menu_button.pressed.connect(_open_lobby_menu)
 	list.add_child(menu_button)
+	var begin_index := begin.get_index() if begin else list.get_child_count() - 1
+	list.move_child(menu_button, begin_index + 1)
 	_log("Added Ash Race to the main menu")
+
+func _ensure_pause_button() -> void:
+	if race_active or (ui and ui.visible):
+		return
+	if pause_button and is_instance_valid(pause_button):
+		return
+	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause == null:
+		return
+	var box := pause.find_child("VBoxContainer", true, false)
+	if box == null:
+		return
+	pause_button = Button.new()
+	pause_button.text = "ASH RACE"
+	var resume := box.find_child("Resume", false, false)
+	if resume is Button:
+		pause_button.theme = resume.theme
+	pause_button.pressed.connect(_open_from_pause)
+	box.add_child(pause_button)
+	_log("Added Ash Race to the pause menu")
+
+func _open_from_pause() -> void:
+	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause:
+		pause.queue_free()
+	_open_lobby_menu()
+
+func _show_banner(message: String) -> void:
+	if load_banner and is_instance_valid(load_banner):
+		load_banner.queue_free()
+	load_banner = CanvasLayer.new()
+	load_banner.layer = 30
+	load_banner.process_mode = Node.PROCESS_MODE_ALWAYS
+	var label := Label.new()
+	label.text = message
+	label.position = Vector2(8, 8)
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color(0.95, 0.86, 0.7))
+	load_banner.add_child(label)
+	add_child(load_banner)
+	get_tree().create_timer(7.0).timeout.connect(func():
+		if load_banner and is_instance_valid(load_banner):
+			load_banner.queue_free()
+	)
 
 func _open_lobby_menu() -> void:
 	ui.set_difficulty(race_difficulty)
