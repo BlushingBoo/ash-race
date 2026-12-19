@@ -10,6 +10,8 @@ var world_script
 
 var menu_button: Button
 var pause_button: Button
+var menu_host: Node
+var hidden_menu_nodes: Array[CanvasItem] = []
 var load_banner: CanvasLayer
 var mod_ready := false
 var race_active := false
@@ -65,6 +67,7 @@ func _connect_ui() -> void:
 	ui.start_race.connect(_start_lobby_race)
 	ui.leave_lobby.connect(_leave)
 	ui.close_results.connect(_close_results)
+	ui.back_requested.connect(_close_submenu)
 
 func _bind_steam_when_ready() -> void:
 	for i in 90:
@@ -82,14 +85,16 @@ func _process(delta: float) -> void:
 	_ensure_menu_button()
 	_ensure_pause_button()
 	_watch_race_scene()
-	if ui.menu_open():
+	if ui.menu_open() and not race_active:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if local_finished:
 		_release_menu_input()
 	if not race_active:
 		return
 	_update_race(delta)
 
 func _ensure_menu_button() -> void:
-	if race_active or ui.visible:
+	if race_active or ui.menu_open():
 		return
 	var scene := get_tree().current_scene
 	if scene == null or scene.scene_file_path != "res://scenes/MainMenu.tscn":
@@ -112,7 +117,7 @@ func _ensure_menu_button() -> void:
 	_log("Added Ash Race to the main menu")
 
 func _ensure_pause_button() -> void:
-	if race_active or (ui and ui.visible):
+	if ui and ui.menu_open():
 		return
 	if pause_button and is_instance_valid(pause_button):
 		return
@@ -129,13 +134,17 @@ func _ensure_pause_button() -> void:
 		pause_button.theme = resume.theme
 	pause_button.pressed.connect(_open_from_pause)
 	box.add_child(pause_button)
+	if race_active:
+		pause_button.text = "LEAVE RACE"
+		pause_button.pressed.disconnect(_open_from_pause)
+		pause_button.pressed.connect(_leave)
 	_log("Added Ash Race to the pause menu")
 
 func _open_from_pause() -> void:
 	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
-	if pause:
-		pause.queue_free()
-	_open_lobby_menu()
+	if pause == null:
+		return
+	_open_lobby_menu(pause)
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
@@ -155,34 +164,56 @@ func _show_banner(message: String) -> void:
 			load_banner.queue_free()
 	)
 
-func _open_lobby_menu() -> void:
-	_close_pause_menu()
+func _open_lobby_menu(host: Node = null) -> void:
+	if host == null:
+		host = get_tree().current_scene.find_child("MainMenuUI", true, false)
+	if host == null:
+		host = get_tree().current_scene
+	_show_submenu(host)
 	ui.set_difficulty(race_difficulty)
 	_refresh_lobby_ui()
-	_release_menu_input()
-
-func _release_menu_input() -> void:
-	_close_pause_menu()
-	Game.request_pause_next_frame()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-func _close_pause_menu() -> void:
-	var climber = Game.climber
-	if climber == null or not is_instance_valid(climber) or climber.hud == null:
-		return
-	if climber.hud.pause_menu and is_instance_valid(climber.hud.pause_menu):
-		climber.hud.pause_menu.queue_free()
-		climber.hud.pause_menu = null
+func _show_submenu(host: Node) -> void:
+	_restore_menu_nodes()
+	menu_host = host
+	ui.attach_menu(host)
+	if host.name == "MainMenuUI" or host.find_child("MainList", true, false):
+		var list := host.find_child("MainList", true, false)
+		if list is CanvasItem:
+			list.visible = false
+			hidden_menu_nodes.append(list)
+	elif host.find_child("VBoxContainer", true, false):
+		var box := host.find_child("VBoxContainer", true, false)
+		if box is CanvasItem:
+			box.visible = false
+			hidden_menu_nodes.append(box)
+	ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+	ui.menu_panel.offset_left = -150
+	ui.menu_panel.offset_top = -150
+	ui.menu_panel.offset_right = 150
+	ui.menu_panel.offset_bottom = 150
 
-func _input(event: InputEvent) -> void:
-	if not mod_ready or ui == null or not ui.menu_open():
-		return
-	if event.is_action_pressed("ioa_escape"):
-		get_viewport().set_input_as_handled()
-		if local_finished or race_active:
-			_leave()
-		else:
-			ui.hide_all()
+func _close_submenu() -> void:
+	ui.hide_all()
+	_restore_menu_nodes()
+
+func _restore_menu_nodes() -> void:
+	for node in hidden_menu_nodes:
+		if is_instance_valid(node):
+			node.visible = true
+	hidden_menu_nodes.clear()
+
+func _release_menu_input() -> void:
+	Game.request_pause_next_frame()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if ui.menu_panel.get_parent() != ui.hud_root:
+		ui.attach_menu(ui.hud_root)
+		ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+		ui.menu_panel.offset_left = -160
+		ui.menu_panel.offset_top = -120
+		ui.menu_panel.offset_right = 160
+		ui.menu_panel.offset_bottom = 120
 
 func _refresh_lobby_ui() -> void:
 	if race_active:
@@ -284,6 +315,8 @@ func _begin_local_race(seed_value: int, difficulty: int) -> void:
 	world.checkpoint_reached.connect(_on_checkpoint)
 	get_tree().change_scene_to_node(world)
 	ui.hide_all()
+	_restore_menu_nodes()
+	Game.request_hide_mouse_next_frame()
 	_log("Race start seed %d difficulty %s" % [seed_value, gen.difficulty_name(difficulty)])
 
 func _apply_balance(difficulty: int) -> void:
@@ -307,6 +340,9 @@ func _update_race(delta: float) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
 	climber.prevent_player_death = true
+	if climber.health <= 0.0:
+		_respawn()
+		return
 	var world = get_tree().current_scene
 	if world == null or world.name != "AshRaceWorld":
 		return
@@ -440,6 +476,9 @@ func _respawn() -> void:
 		return
 	deaths += 1
 	climber.health = climber.healthMax
+	var messages := get_node_or_null("/root/OnscreenMessage")
+	if messages:
+		messages.display("Fell. Back to the last checkpoint.")
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
 	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 1.6, 0.0)
@@ -467,9 +506,11 @@ func _watch_race_scene() -> void:
 
 func _leave() -> void:
 	race_active = false
+	local_finished = false
 	practice_run = false
 	net.leave()
 	ui.hide_all()
+	_restore_menu_nodes()
 	if get_tree().current_scene and get_tree().current_scene.name == "AshRaceWorld":
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 

@@ -10,9 +10,11 @@ signal cycle_difficulty
 signal start_race
 signal leave_lobby
 signal close_results
+signal back_requested
 
-var root: Control
-var panel: PanelContainer
+var hud_root: Control
+var hud: Label
+var menu_panel: PanelContainer
 var lobby_box: VBoxContainer
 var results_box: VBoxContainer
 var status: Label
@@ -20,51 +22,49 @@ var body: Label
 var code_edit: LineEdit
 var ip_edit: LineEdit
 var results: Label
-var hud: Label
 
 func _ready() -> void:
-	layer = 40
+	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	root = Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(root)
 
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.015, 0.012, 0.94)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	root.add_child(dim)
+	hud_root = Control.new()
+	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hud_root)
 
-	panel = PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 18
-	panel.offset_top = 18
-	panel.offset_right = -18
-	panel.offset_bottom = -18
+	hud = Label.new()
+	hud.position = Vector2(8, 8)
+	hud.add_theme_font_size_override("font_size", 12)
+	hud.add_theme_color_override("font_color", Color(0.95, 0.86, 0.7))
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.visible = false
+	hud_root.add_child(hud)
+
+	menu_panel = PanelContainer.new()
+	menu_panel.visible = false
+	menu_panel.custom_minimum_size = Vector2(280, 240)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.04, 0.035, 0.98)
-	style.set_content_margin_all(10)
-	panel.add_theme_stylebox_override("panel", style)
-	root.add_child(panel)
+	style.bg_color = Color(0.04, 0.03, 0.025, 0.96)
+	style.set_content_margin_all(8)
+	menu_panel.add_theme_stylebox_override("panel", style)
 
 	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(280, 240)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.add_child(scroll)
+	menu_panel.add_child(scroll)
 
 	var stack := VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(stack)
 
 	lobby_box = VBoxContainer.new()
-	lobby_box.add_theme_constant_override("separation", 4)
+	lobby_box.add_theme_constant_override("separation", 3)
 	stack.add_child(lobby_box)
-
-	lobby_box.add_child(_label("ASH RACE", 16))
+	lobby_box.add_child(_label("ASH RACE", 14))
 	status = _label("", 11)
 	lobby_box.add_child(status)
-	body = _label("", 11)
+	body = _label("", 10)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lobby_box.add_child(body)
 
@@ -85,59 +85,57 @@ func _ready() -> void:
 	lobby_box.add_child(_button("Change difficulty", func(): cycle_difficulty.emit()))
 	lobby_box.add_child(_button("Reroll seed", func(): reroll.emit()))
 	lobby_box.add_child(_button("Start race", func(): start_race.emit()))
-	lobby_box.add_child(_button("Leave", func(): leave_lobby.emit()))
+	lobby_box.add_child(_button("Back", func(): back_requested.emit()))
 
 	results_box = VBoxContainer.new()
 	results_box.visible = false
-	results_box.add_theme_constant_override("separation", 8)
+	results_box.add_theme_constant_override("separation", 6)
 	stack.add_child(results_box)
-	results_box.add_child(_label("RACE RESULTS", 16))
-	results = _label("", 12)
+	results_box.add_child(_label("RACE RESULTS", 14))
+	results = _label("", 11)
 	results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	results_box.add_child(results)
 	results_box.add_child(_button("Back to menu", func(): close_results.emit()))
 
-	hud = _label("", 12)
-	hud.position = Vector2(8, 8)
-	hud.visible = false
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(hud)
-
-	visible = false
-
 func show_menu(status_text: String, body_text: String) -> void:
 	visible = true
-	panel.visible = true
+	hud.visible = false
+	menu_panel.visible = true
 	lobby_box.visible = true
 	results_box.visible = false
-	hud.visible = false
-	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	status.text = status_text
 	body.text = body_text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func show_hud(text: String) -> void:
 	visible = true
-	panel.visible = false
+	menu_panel.visible = false
 	hud.visible = true
 	hud.text = text
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func show_results(text: String) -> void:
 	visible = true
-	panel.visible = true
+	hud.visible = false
+	menu_panel.visible = true
 	lobby_box.visible = false
 	results_box.visible = true
-	hud.visible = false
 	results.text = text
-	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func hide_all() -> void:
+	menu_panel.visible = false
+	hud.visible = false
 	visible = false
 
 func menu_open() -> bool:
-	return visible and panel.visible
+	return menu_panel.visible
+
+func attach_menu(host: Node) -> void:
+	if menu_panel.get_parent() != host:
+		if menu_panel.get_parent():
+			menu_panel.get_parent().remove_child(menu_panel)
+		host.add_child(menu_panel)
 
 func _difficulty_from_ui() -> int:
 	return int(get_meta("difficulty", 1))
@@ -156,7 +154,5 @@ func _label(text: String, size: int) -> Label:
 func _button(text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 22)
-	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.pressed.connect(callback)
 	return button
