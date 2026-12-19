@@ -24,6 +24,7 @@ var countdown := 0.0
 var local_finished := false
 var local_finish_time := 0.0
 var deaths := 0
+var respawning := false
 var sync_accum := 0.0
 var ghosts: Dictionary = {}
 var log_lines: PackedStringArray = []
@@ -343,6 +344,8 @@ func _update_race(delta: float) -> void:
 	if climber.health <= 0.0:
 		_respawn()
 		return
+	if respawning:
+		return
 	var world = get_tree().current_scene
 	if world == null or world.name != "AshRaceWorld":
 		return
@@ -357,6 +360,8 @@ func _update_race(delta: float) -> void:
 
 	if not local_finished:
 		race_time += delta
+	if respawning:
+		return
 	if climber.health <= 0.0 or climber.lethalDamageHandled:
 		_respawn()
 	if world and world.has_method("note_checkpoint"):
@@ -472,19 +477,27 @@ func _refresh_results() -> void:
 func _respawn() -> void:
 	var climber = Game.climber
 	var world = get_tree().current_scene
-	if climber == null or world == null or local_finished:
+	if respawning or climber == null or world == null or local_finished:
 		return
+	respawning = true
 	deaths += 1
+	climber.velocity = Vector3.ZERO
+	if climber.hud:
+		climber.hud.set_to_black()
+	await get_tree().create_timer(1.6).timeout
+	if not is_instance_valid(climber) or get_tree().current_scene != world:
+		respawning = false
+		return
 	climber.health = climber.healthMax
-	var messages := get_node_or_null("/root/OnscreenMessage")
-	if messages:
-		messages.display("Fell. Back to the last checkpoint.")
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
-	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 1.6, 0.0)
+	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 6.5, 0.0)
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)
+	if climber.hud:
+		climber.hud.unset_to_black()
+	respawning = false
 
 func _watch_race_scene() -> void:
 	if not race_active:

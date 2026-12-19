@@ -6,7 +6,7 @@ signal checkpoint_reached(stand: Vector3)
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
-var last_checkpoint: Vector3 = Vector3(0.0, 12.0, 0.0)
+var last_checkpoint: Vector3 = Vector3(0.0, 6.5, 0.0)
 var _finish_armed := false
 var _centipede: Node3D
 var _centipede_last: Vector3 = Vector3.ZERO
