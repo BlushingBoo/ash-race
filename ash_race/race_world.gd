@@ -60,7 +60,7 @@ func _physics_process(delta: float) -> void:
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
-		if centipede.global_position.distance_to(Game.climber.global_position) > 70.0:
+		if centipede.global_position.distance_to(Game.climber.global_position) > 120.0:
 			continue
 		_chase_player(centipede, delta)
 
@@ -70,9 +70,9 @@ func _pin_centipedes() -> void:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
 		var home: Vector3 = centipede.get_meta("race_spawn", centipede.global_position)
-		var near_start := centipede.global_position.distance_to(spawn) < 90.0
-		var wandered := centipede.global_position.distance_to(home) > 42.0
-		if near_start or wandered:
+		var near_start := centipede.global_position.y > -420.0 or centipede.global_position.distance_to(spawn) < 90.0
+		var left_cave := Vector2(centipede.global_position.x, centipede.global_position.z).length() > float(layout["shaft_radius"]) + 8.0
+		if near_start or left_cave:
 			centipede.global_position = home
 	if Game.centipedes == null:
 		return
@@ -105,10 +105,10 @@ func _add_environment() -> void:
 	if env is WorldEnvironment and env.environment:
 		env.environment.fog_density = float(layout["fog"])
 		env.environment.background_color = Color(0.01, 0.009, 0.008)
-		env.environment.ambient_light_energy = 0.28
+		env.environment.ambient_light_energy = 0.42
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 0.18
+	sun.light_energy = 0.32
 	sun.light_color = Color(0.62, 0.56, 0.48)
 	sun.rotation_degrees = Vector3(-80.0, 20.0, 0.0)
 	add_child(sun)
@@ -122,8 +122,8 @@ func _add_closed_collision() -> void:
 	for i in 24:
 		var angle := TAU * float(i) / 24.0
 		_box(
-			Vector3(cos(angle) * (radius + 3.2), mid_y, sin(angle) * (radius + 3.2)),
-			Vector3(4.0, height, TAU * (radius + 3.2) / 24.0 + 1.0),
+			Vector3(cos(angle) * (radius + 16.0), mid_y, sin(angle) * (radius + 16.0)),
+			Vector3(4.0, height, TAU * (radius + 16.0) / 24.0 + 1.0),
 			Vector3(0.0, angle, 0.0)
 		)
 	_box(Vector3(0.0, top + 1.2, 0.0), Vector3(radius * 2.3, 2.0, radius * 2.3), Vector3.ZERO)
