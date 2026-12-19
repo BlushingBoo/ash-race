@@ -31,47 +31,50 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var checkpoints: Array = []
 	var angle := rng.randf() * TAU
 	var y := 0.0
-	var shelf_radius := radius - 22.0
+	var route_radius := 26.0
 
-	# Open start pad. Nothing else is allowed near the spawn.
-	pieces.append(_piece(ROCKS[0], Vector3(0.0, -3.2, 0.0), Vector3.ZERO, 4.2))
-	pieces.append(_piece(LIGHT, Vector3(0.0, 7.0, 0.0), Vector3.ZERO, 1.4))
-	var bridge_steps := int(ceil(shelf_radius / 12.0))
-	for b in bridge_steps:
-		var t := float(b + 1) / float(bridge_steps)
+	# Broad start terrace in the middle of the cave, with open space around the player.
+	_add_terrace(pieces, rng, Vector3(0.0, 0.0, 0.0), 0.0, 16.0)
+	pieces.append(_piece(LIGHT, Vector3(0.0, 8.0, 0.0), Vector3.ZERO, 1.5))
+	for b in 3:
+		var t := float(b + 1) / 3.0
 		pieces.append(_piece(
 			ROCKS[b % ROCKS.size()],
-			Vector3(cos(angle) * shelf_radius * t, -2.2 - t * 2.0, sin(angle) * shelf_radius * t),
+			Vector3(cos(angle) * 26.0 * t, -2.4 - t * 3.0, sin(angle) * 26.0 * t),
 			Vector3(0.0, angle, 0.0),
-			2.4
+			2.8
 		))
 
 	var stage := 0
 	while y > -depth:
 		stage += 1
-		y -= float(spec["step"]) + rng.randf_range(-0.8, 0.8)
-		angle += rng.randf_range(0.06, 0.11)
-		var pos := Vector3(cos(angle) * shelf_radius, y, sin(angle) * shelf_radius)
-		_add_shelf(pieces, rng, pos, angle, float(spec["shelf"]))
+		y -= float(spec["step"]) + rng.randf_range(-0.6, 0.6)
+		angle += rng.randf_range(0.28, 0.42)
+		route_radius = 18.0 + 16.0 * (0.5 + 0.5 * sin(float(stage) * 0.37))
+		var pos := Vector3(cos(angle) * route_radius, y, sin(angle) * route_radius)
+		_add_terrace(pieces, rng, pos, angle, float(spec["shelf"]) + 4.0)
 
-		# A hook rock between shelves keeps the drop catchable.
-		var mid_angle := angle - 0.18
-		pieces.append(_piece(
-			ROCKS[stage % ROCKS.size()],
-			Vector3(cos(mid_angle) * (shelf_radius - 4.0), y + float(spec["step"]) * 0.45, sin(mid_angle) * (shelf_radius - 4.0)),
-			Vector3(rng.randf_range(-0.15, 0.15), mid_angle, 0.0),
-			rng.randf_range(1.6, 2.2)
-		))
+		# Cross-cave ledges break a straight drop through the middle.
+		if stage % 2 == 0:
+			var cross := angle + PI * 0.5
+			var cross_radius := rng.randf_range(8.0, 34.0)
+			_add_terrace(
+				pieces,
+				rng,
+				Vector3(cos(cross) * cross_radius, y - float(spec["step"]) * 0.35, sin(cross) * cross_radius),
+				cross,
+				7.0
+			)
 
 		if stage % 8 == 0:
-			checkpoints.append(pos + Vector3(0.0, 3.4, 0.0))
-			pieces.append(_piece(KILN, pos + Vector3(0.0, 0.4, 0.0), Vector3(0.0, angle, 0.0), 1.2))
+			checkpoints.append(pos + Vector3(0.0, 4.0, 0.0))
+			pieces.append(_piece(KILN, pos + Vector3(2.5, 0.6, 0.0), Vector3(0.0, angle, 0.0), 1.2))
 
 		if pickups.size() < int(spec["heals"]) and stage % 7 == 0:
-			pickups.append(pos + Vector3(0.0, 2.6, 0.0))
+			pickups.append(pos + Vector3(0.0, 3.0, 0.0))
 
 		if stage % 3 == 0:
-			pieces.append(_piece(LIGHT, pos + Vector3(0.0, 6.5, 0.0), Vector3.ZERO, 1.3))
+			pieces.append(_piece(LIGHT, pos + Vector3(0.0, 7.0, 0.0), Vector3.ZERO, 1.3))
 
 	var finish_y := -depth - 16.0
 	pieces.append(_piece(ROCKS[1], Vector3(0.0, finish_y - 3.0, 0.0), Vector3.ZERO, 6.0))
@@ -94,23 +97,23 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		"pickups": pickups,
 		"checkpoints": checkpoints,
 		"spawn": Vector3(0.0, 6.5, 0.0),
-		"centipede_spawn": Vector3(shelf_radius, 10.0, 8.0),
+		"centipede_spawn": Vector3(26.0, 10.0, 8.0),
 	}
 
-func _add_shelf(pieces: Array, rng: RandomNumberGenerator, center: Vector3, yaw: float, spread: float) -> void:
+func _add_terrace(pieces: Array, rng: RandomNumberGenerator, center: Vector3, yaw: float, spread: float) -> void:
 	pieces.append(_piece(
 		ROCKS[rng.randi() % ROCKS.size()],
-		center + Vector3(0.0, -2.4, 0.0),
+		center + Vector3(0.0, -2.6, 0.0),
 		Vector3(0.0, yaw, 0.0),
-		rng.randf_range(2.6, 3.1)
+		rng.randf_range(3.0, 3.6)
 	))
-	for i in 3:
-		var local := yaw + TAU * float(i) / 3.0 + rng.randf_range(-0.2, 0.2)
+	for i in 4:
+		var local := yaw + TAU * float(i) / 4.0 + rng.randf_range(-0.15, 0.15)
 		pieces.append(_piece(
 			ROCKS[(i + 1) % ROCKS.size()],
-			center + Vector3(cos(local) * spread, -2.8, sin(local) * spread),
-			Vector3(rng.randf_range(-0.08, 0.08), local, rng.randf_range(-0.08, 0.08)),
-			rng.randf_range(1.8, 2.4)
+			center + Vector3(cos(local) * spread * 0.55, -3.0, sin(local) * spread * 0.55),
+			Vector3(rng.randf_range(-0.06, 0.06), local, rng.randf_range(-0.06, 0.06)),
+			rng.randf_range(2.2, 2.8)
 		))
 
 func _add_cave(pieces: Array, rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float) -> void:

@@ -95,17 +95,23 @@ func _process(delta: float) -> void:
 	_update_race(delta)
 
 func _ensure_menu_button() -> void:
-	if race_active or ui.menu_open():
-		return
 	var scene := get_tree().current_scene
-	if scene == null or scene.scene_file_path != "res://scenes/MainMenu.tscn":
-		return
-	if menu_button and is_instance_valid(menu_button):
+	if scene == null:
 		return
 	var list := scene.find_child("MainList", true, false)
 	if list == null:
 		return
+	if race_active:
+		_end_race_session()
+	if ui.menu_open():
+		return
+	var existing := list.find_child("AshRaceButton", false, false)
+	if existing is Button:
+		menu_button = existing
+		menu_button.visible = true
+		return
 	menu_button = Button.new()
+	menu_button.name = "AshRaceButton"
 	menu_button.text = "ASH RACE"
 	var begin := list.find_child("Begin", false, false)
 	if begin is Button:
@@ -114,7 +120,7 @@ func _ensure_menu_button() -> void:
 	menu_button.pressed.connect(_open_lobby_menu)
 	list.add_child(menu_button)
 	var begin_index := begin.get_index() if begin else list.get_child_count() - 1
-	list.move_child(menu_button, begin_index + 1)
+	list.move_child(menu_button, mini(begin_index + 1, list.get_child_count() - 1))
 	_log("Added Ash Race to the main menu")
 
 func _ensure_pause_button() -> void:
