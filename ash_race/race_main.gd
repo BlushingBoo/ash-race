@@ -1,0 +1,402 @@
+extends Node
+
+const MOD_DIR := "user://ash_race/"
+const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+var gen
+var net
+var ui
+var world_script
+
+var menu_button: Button
+var race_active := false
+var race_scene_seen := false
+var practice_run := false
+var race_seed := 1
+var race_difficulty := 1
+var race_time := 0.0
+var countdown := 0.0
+var local_finished := false
+var local_finish_time := 0.0
+var deaths := 0
+var sync_accum := 0.0
+var ghosts: Dictionary = {}
+var log_lines: PackedStringArray = []
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	gen = load(MOD_DIR + "race_gen.gd").new()
+	world_script = load(MOD_DIR + "race_world.gd")
+	net = load(MOD_DIR + "race_net.gd").new()
+	net.name = "Net"
+	add_child(net)
+	ui = load(MOD_DIR + "race_ui.gd").new()
+	ui.name = "Ui"
+	add_child(ui)
+	_connect_ui()
+	net.lobby_updated.connect(_refresh_lobby_ui)
+	net.race_started.connect(_on_race_started)
+	net.standings_updated.connect(_refresh_results)
+	net.net_error.connect(_on_net_error)
+	net.peer_left.connect(_drop_ghost)
+	_log("Ash Race loaded for Idols of Ash %s" % ProjectSettings.get_setting("application/config/version"))
+	call_deferred("_bind_steam_when_ready")
+
+func _connect_ui() -> void:
+	ui.host_steam.connect(_host_steam)
+	ui.join_steam.connect(_join_steam)
+	ui.host_direct.connect(_host_direct)
+	ui.join_direct.connect(_join_direct)
+	ui.practice.connect(_start_practice)
+	ui.reroll.connect(_reroll)
+	ui.cycle_difficulty.connect(_cycle_difficulty)
+	ui.start_race.connect(_start_lobby_race)
+	ui.leave_lobby.connect(_leave)
+	ui.close_results.connect(_close_results)
+
+func _bind_steam_when_ready() -> void:
+	for i in 90:
+		if Game and Game.steam_api:
+			net.bind_steam(Game.steam_api)
+			_log("Steam networking ready")
+			return
+		await get_tree().process_frame
+	_log("Steam is not active. Direct lobbies are still available.")
+
+func _process(delta: float) -> void:
+	net.pump()
+	_ensure_menu_button()
+	_watch_race_scene()
+	if not race_active:
+		return
+	_update_race(delta)
+
+func _ensure_menu_button() -> void:
+	if race_active or ui.visible:
+		return
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path != "res://scenes/MainMenu.tscn":
+		return
+	if menu_button and is_instance_valid(menu_button):
+		return
+	var list := scene.find_child("MainList", true, false)
+	if list == null:
+		return
+	menu_button = Button.new()
+	menu_button.text = "Ash Race"
+	menu_button.pressed.connect(_open_lobby_menu)
+	list.add_child(menu_button)
+	_log("Added Ash Race to the main menu")
+
+func _open_lobby_menu() -> void:
+	ui.set_difficulty(race_difficulty)
+	_refresh_lobby_ui()
+
+func _refresh_lobby_ui() -> void:
+	if race_active:
+		return
+	var lines: PackedStringArray = []
+	lines.append("Difficulty: %s" % gen.difficulty_name(race_difficulty if not net.connected else net.difficulty))
+	lines.append("Seed: %d" % (race_seed if not net.connected else net.seed_value))
+	if net.lobby_code != "":
+		lines.append("Code: %s" % net.lobby_code)
+	if net.players.is_empty():
+		lines.append("No lobby yet. Host, join, or practice.")
+	else:
+		lines.append("Climbers:")
+		for peer_id in net.players.keys():
+			lines.append("  %s" % String(net.players[peer_id]))
+	lines.append("Steam lobbies use a 5-letter code. Direct lobbies use the host IP and port 24567.")
+	ui.show_menu(net.status, "\n".join(lines))
+
+func _host_steam(difficulty: int) -> void:
+	race_difficulty = difficulty
+	race_seed = _new_seed()
+	net.host_steam_lobby(_new_code(), race_seed, race_difficulty)
+
+func _join_steam(code: String) -> void:
+	if code.length() != 5:
+		_on_net_error("Enter the 5-letter lobby code.")
+		return
+	net.join_steam_lobby(code)
+
+func _host_direct() -> void:
+	race_seed = _new_seed()
+	net.seed_value = race_seed
+	net.difficulty = race_difficulty
+	net.host_direct()
+	_refresh_lobby_ui()
+
+func _join_direct(address: String) -> void:
+	if address == "":
+		_on_net_error("Enter the host IP address.")
+		return
+	net.join_direct(address)
+
+func _cycle_difficulty() -> void:
+	if net.connected and not net.is_host:
+		_on_net_error("Only the host can change the difficulty.")
+		return
+	race_difficulty = (race_difficulty + 1) % 3
+	ui.set_difficulty(race_difficulty)
+	if net.connected:
+		net.set_lobby_rules(net.seed_value, race_difficulty)
+	_refresh_lobby_ui()
+
+func _reroll() -> void:
+	if net.connected and not net.is_host:
+		_on_net_error("Only the host can reroll the seed.")
+		return
+	race_seed = _new_seed()
+	if net.connected:
+		net.set_lobby_rules(race_seed, net.difficulty)
+	_refresh_lobby_ui()
+
+func _start_practice(difficulty: int) -> void:
+	practice_run = true
+	race_difficulty = difficulty
+	race_seed = _new_seed()
+	_begin_local_race(race_seed, race_difficulty)
+
+func _start_lobby_race() -> void:
+	if not net.connected:
+		_on_net_error("Host or join a lobby first.")
+		return
+	if not net.is_host:
+		_on_net_error("Only the host can start the race.")
+		return
+	practice_run = false
+	net.start_race()
+
+func _on_race_started(seed_value: int, difficulty: int) -> void:
+	practice_run = false
+	_begin_local_race(seed_value, difficulty)
+
+func _begin_local_race(seed_value: int, difficulty: int) -> void:
+	race_seed = seed_value
+	race_difficulty = difficulty
+	race_active = true
+	race_scene_seen = false
+	local_finished = false
+	local_finish_time = 0.0
+	deaths = 0
+	race_time = 0.0
+	countdown = 3.0
+	_clear_ghosts()
+	_apply_balance(difficulty)
+	var layout: Dictionary = gen.generate(seed_value, difficulty)
+	var world: Node3D = world_script.new()
+	world.build(layout)
+	world.finished.connect(_on_local_finish)
+	world.fell_out.connect(_respawn)
+	get_tree().change_scene_to_node(world)
+	ui.hide_all()
+	_log("Race start seed %d difficulty %s" % [seed_value, gen.difficulty_name(difficulty)])
+
+func _apply_balance(difficulty: int) -> void:
+	var source = Game.normal_balance_settings
+	if difficulty >= 2:
+		source = Game.nightmare_balance_settings
+	var balance = source.duplicate()
+	balance.disable_centipedes = difficulty == 0
+	balance.additional_centipedes = 0
+	Game.active_balance_settings = balance
+	Game.active_sandbox_map_data = SandboxMapData.new().setup("ASH RACE", "res://scenes/FogLands.tscn", SandboxData.EDifficultyLevel.Normal)
+	Game.in_sandbox_mode = true
+	Game.in_foglands_scene = false
+	Game.in_main_menu = false
+	Game.active_run = true
+	Game.active_run_time = 0.0
+	Game.on_new_loaded_level()
+
+func _update_race(delta: float) -> void:
+	var climber = Game.climber
+	if climber == null or not is_instance_valid(climber):
+		return
+	climber.prevent_player_death = true
+	var world = get_tree().current_scene
+	if world == null or world.name != "AshRaceWorld":
+		return
+	if countdown > 0.0:
+		countdown -= delta
+		climber.global_position = world.layout["spawn"]
+		climber.velocity = Vector3.ZERO
+		ui.show_hud(_hud_text("Hold  %0.1f" % max(countdown, 0.0)))
+		if countdown <= 0.0 and world.has_method("arm_finish"):
+			world.arm_finish()
+		return
+
+	if not local_finished:
+		race_time += delta
+	if climber.health <= 0.0 or climber.lethalDamageHandled:
+		_respawn()
+	if world and world.has_method("note_checkpoint"):
+		world.note_checkpoint(climber.global_position)
+
+	_sync_and_draw_ghosts(delta, climber)
+	ui.show_hud(_hud_text(""))
+	if local_finished:
+		_refresh_results()
+
+func _hud_text(prefix: String) -> String:
+	var climber = Game.climber
+	var depth := 0.0
+	if climber:
+		depth = max(0.0, -climber.global_position.y)
+	var place := _local_place()
+	var line := "ASH RACE  %s  seed %d\n%0.2fs   depth %dm   place %s   falls %d" % [
+		gen.difficulty_name(race_difficulty), race_seed, race_time, int(depth), place, deaths
+	]
+	if prefix != "":
+		line += "\n" + prefix
+	if local_finished:
+		line += "\nFinished in %0.2fs" % local_finish_time
+	return line
+
+func _local_place() -> String:
+	if net.standings.is_empty():
+		return "-"
+	var my_id := 1 if practice_run or not net.connected else multiplayer.get_unique_id()
+	for i in net.standings.size():
+		if int(net.standings[i]["id"]) == my_id:
+			return str(i + 1)
+	return str(net.standings.size() + 1)
+
+func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
+	if practice_run or not net.connected:
+		return
+	sync_accum += delta
+	if sync_accum >= 0.08:
+		sync_accum = 0.0
+		net.send_state(climber.global_position, climber.global_rotation.y, -climber.global_position.y, local_finished, local_finish_time)
+	for peer_id in net.remote_states.keys():
+		var state: Dictionary = net.remote_states[peer_id]
+		var ghost: Node3D = ghosts.get(peer_id)
+		if ghost == null or not is_instance_valid(ghost):
+			ghost = _make_ghost(String(state.get("name", "Climber")))
+			ghosts[peer_id] = ghost
+			get_tree().current_scene.add_child(ghost)
+		ghost.global_position = ghost.global_position.lerp(state["position"], 0.35)
+		ghost.rotation.y = float(state["yaw"])
+
+func _make_ghost(player_name: String) -> Node3D:
+	var root := Node3D.new()
+	var mesh := MeshInstance3D.new()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.28
+	capsule.height = 1.5
+	mesh.mesh = capsule
+	mesh.position.y = 0.75
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.75, 0.55, 0.32, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = mat
+	root.add_child(mesh)
+	var label := Label3D.new()
+	label.text = player_name
+	label.position = Vector3(0.0, 1.8, 0.0)
+	label.font_size = 28
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	root.add_child(label)
+	return root
+
+func _drop_ghost(peer_id: int) -> void:
+	var ghost = ghosts.get(peer_id)
+	if ghost and is_instance_valid(ghost):
+		ghost.queue_free()
+	ghosts.erase(peer_id)
+
+func _clear_ghosts() -> void:
+	for peer_id in ghosts.keys():
+		_drop_ghost(int(peer_id))
+	ghosts.clear()
+
+func _on_local_finish() -> void:
+	if local_finished or countdown > 0.0:
+		return
+	local_finished = true
+	local_finish_time = race_time
+	if practice_run or not net.connected:
+		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time}]
+	else:
+		net.report_finish(local_finish_time)
+	_refresh_results()
+
+func _refresh_results() -> void:
+	if not race_active or not local_finished:
+		return
+	var lines: PackedStringArray = ["Race results"]
+	if net.standings.is_empty():
+		lines.append("Waiting for the other climbers...")
+	for i in net.standings.size():
+		var row: Dictionary = net.standings[i]
+		lines.append("%d. %s   %0.2fs" % [i + 1, String(row["name"]), float(row["time"])])
+	ui.show_results("\n".join(lines))
+
+func _respawn() -> void:
+	var climber = Game.climber
+	var world = get_tree().current_scene
+	if climber == null or world == null or local_finished:
+		return
+	deaths += 1
+	climber.health = climber.healthMax
+	climber.lethalDamageHandled = false
+	climber.velocity = Vector3.ZERO
+	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 1.4, 0.0)
+	climber.global_position = dest
+	if climber.has_method("teleport_to_location"):
+		climber.teleport_to_location(dest)
+
+func _watch_race_scene() -> void:
+	if not race_active:
+		return
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	if scene.name == "AshRaceWorld":
+		race_scene_seen = true
+		return
+	if not race_scene_seen:
+		return
+	var path := String(scene.scene_file_path)
+	if path == "res://scenes/MainMenu.tscn":
+		race_active = false
+		race_scene_seen = false
+		return
+	_begin_local_race(race_seed, race_difficulty)
+
+func _leave() -> void:
+	race_active = false
+	practice_run = false
+	net.leave()
+	ui.hide_all()
+	if get_tree().current_scene and get_tree().current_scene.name == "AshRaceWorld":
+		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+
+func _close_results() -> void:
+	_leave()
+
+func _on_net_error(message: String) -> void:
+	_log(message)
+	ui.show_menu(message, "Check the code, the host IP, and that every climber is on Ash Race.")
+
+func _new_seed() -> int:
+	return randi_range(100000, 99999999)
+
+func _new_code() -> String:
+	var code := ""
+	for i in 5:
+		code += CODE_ALPHABET[randi() % CODE_ALPHABET.length()]
+	return code
+
+func _log(message: String) -> void:
+	print("[AshRace] %s" % message)
+	var path := MOD_DIR + "ash_race.log"
+	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	if file == null:
+		file = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return
+	file.seek_end()
+	file.store_line(message)
+	file.close()

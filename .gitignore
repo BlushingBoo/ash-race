@@ -1,0 +1,7 @@
+# Game files stay on the player's machine. Do not commit Idols of Ash binaries or recovered assets.
+*.pck
+*.exe
+*.dll
+*.7z
+/game/
+/idols-src/
