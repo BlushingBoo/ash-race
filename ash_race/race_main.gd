@@ -230,13 +230,15 @@ func _open_lobby_menu(host: Node = null) -> void:
 		host = get_tree().current_scene
 	_show_submenu(host)
 	ui.set_difficulty(race_difficulty)
+	ui.show_menu("Ash Race", "Opening the lobby.")
 	_refresh_lobby_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _show_submenu(host: Node) -> void:
 	_restore_menu_nodes()
 	menu_host = host
-	ui.attach_menu(host)
+	ui.attach_menu(ui.hud_root)
+	ui.visible = true
 	if host.name == "MainMenuUI" or host.find_child("MainList", true, false):
 		var list := host.find_child("MainList", true, false)
 		if list is CanvasItem:
@@ -256,6 +258,7 @@ func _show_submenu(host: Node) -> void:
 func _close_submenu() -> void:
 	ui.hide_all()
 	_restore_menu_nodes()
+	_ensure_menu_button()
 
 func _restore_menu_nodes() -> void:
 	for node in hidden_menu_nodes:
