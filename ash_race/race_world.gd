@@ -4,13 +4,20 @@ signal finished
 signal fell_out
 signal checkpoint_reached(stand: Vector3)
 
+const KILN_SCENE := "res://Art/Ancient_Kiln.glb"
+const PYRELIGHT_SCENE := "res://Art/Pyrelight.tscn"
+const ALTAR_SCENE := "res://Art/Stone_03.glb"
+const DECK_SCENE := "res://Art/BlockoutMeshes/Structure_03_L.glb"
+
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
 var _checkpoint_entries: Array[Dictionary] = []
+var _checkpoint_groups: Array[Node3D] = []
 var _triggered_checkpoints: Dictionary = {}
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
+var _centipede_monitors: Dictionary = {}
 var _packed_cache: Dictionary = {}
 
 func build(p_layout: Dictionary) -> void:
@@ -18,12 +25,25 @@ func build(p_layout: Dictionary) -> void:
 	name = "AshRaceWorld"
 	checkpoints.clear()
 	_checkpoint_entries.clear()
+	_checkpoint_groups.clear()
 	_triggered_checkpoints.clear()
+	_centipedes.clear()
+	_centipede_monitors.clear()
+
 	for entry in layout["checkpoints"]:
 		var stand_pos: Vector3 = entry["stand"] if entry is Dictionary else entry
 		var kiln_pos: Vector3 = entry["kiln"] if entry is Dictionary else stand_pos
+		var yaw: float = float(entry.get("yaw", 0.0)) if entry is Dictionary else 0.0
+		var angle: float = float(entry.get("angle", 0.0)) if entry is Dictionary else 0.0
+		var flowers: Array = entry.get("flowers", []) if entry is Dictionary else []
 		checkpoints.append(stand_pos)
-		_checkpoint_entries.append({"stand": stand_pos, "kiln": kiln_pos})
+		_checkpoint_entries.append({
+			"stand": stand_pos,
+			"kiln": kiln_pos,
+			"yaw": yaw,
+			"angle": angle,
+			"flowers": flowers,
+		})
 
 	_add_environment()
 	_add_closed_collision()
@@ -32,7 +52,7 @@ func build(p_layout: Dictionary) -> void:
 	for pickup_position in layout["pickups"]:
 		_spawn_pickup(pickup_position)
 	for idx in _checkpoint_entries.size():
-		_add_checkpoint_area(idx, _checkpoint_entries[idx])
+		_spawn_checkpoint_group(idx, _checkpoint_entries[idx])
 	_add_finish()
 	_add_catch_floor()
 
@@ -49,12 +69,27 @@ func build(p_layout: Dictionary) -> void:
 			add_child(centipede)
 			centipede.position = spawn
 			centipede.set_meta("race_spawn", spawn)
+			_tune_centipede(centipede)
 			_centipedes.append(centipede)
 
 func _ready() -> void:
+	call_deferred("_post_physics_setup")
+
+func _post_physics_setup() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not is_inside_tree():
+		return
 	var climber := get_node_or_null("Climber")
-	if climber:
-		_lift_clear_of_geometry(climber)
+	if climber and is_instance_valid(climber):
+		var cleared := safe_stand_position(climber.global_position, climber)
+		climber.global_position = cleared
+		layout["spawn"] = cleared
+		last_checkpoint = cleared
+	_validate_all_checkpoints()
+	_snap_centipedes_to_surface()
 
 func arm_finish() -> void:
 	_finish_armed = true
@@ -62,63 +97,149 @@ func arm_finish() -> void:
 func _physics_process(delta: float) -> void:
 	if Game.climber == null:
 		return
-	_pin_centipedes()
+	_maintain_centipedes(delta)
+
+# --- Native Centipede AI tuning & gentle stuck / bounds maintenance (NO air-dragging or 420m teleport trap!) ---
+
+func _tune_centipede(centipede: Node3D) -> void:
+	var pf := centipede.get_node_or_null("Pathfinder")
+	if pf == null:
+		return
+	# Slightly widen step/ray tolerances so the native 3D surface pathfinder glides smoothly over
+	# procedural rock seams, bridge lips, and tighter arches without snagging.
+	if pf.get("ray1_length") != null:
+		pf.ray1_length = 1.35
+	if pf.get("ray2_length") != null:
+		pf.ray2_length = 2.25
+	if pf.get("ray3_length") != null:
+		pf.ray3_length = 6.0
+	if pf.get("neighbor_step_search_scale") != null:
+		pf.neighbor_step_search_scale = 2.1
+	if pf.get("follow_path_height") != null:
+		pf.follow_path_height = 1.35
+
+func _snap_centipedes_to_surface() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
-		if centipede.global_position.distance_to(Game.climber.global_position) > 120.0:
-			continue
-		_chase_player(centipede, delta)
+		var pos := centipede.global_position
+		var snapped := _find_surface_near(space, pos, 28.0)
+		if snapped != Vector3.INF:
+			centipede.global_position = snapped
+			centipede.set_meta("race_spawn", snapped)
+			if centipede.get("original_global_position") != null:
+				centipede.original_global_position = snapped
+		_centipede_monitors[centipede.get_instance_id()] = {
+			"last_pos": centipede.global_position,
+			"stuck_time": 0.0,
+			"cooldown": 0.0,
+		}
 
-func _pin_centipedes() -> void:
+func _find_surface_near(space: PhysicsDirectSpaceState3D, origin: Vector3, max_dist: float) -> Vector3:
+	# Probe radially outward toward the continuous outer cavern wall first, then downward and sideways.
+	var radial := Vector3(origin.x, 0.0, origin.z)
+	var out_dir := radial.normalized() if radial.length() > 1.0 else Vector3.RIGHT
+	var dirs: Array[Vector3] = [
+		out_dir,
+		Vector3.DOWN,
+		Vector3(-out_dir.z, 0.0, out_dir.x),
+		Vector3(out_dir.z, 0.0, -out_dir.x),
+		-out_dir,
+	]
+	for dir in dirs:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist, 1))
+		if not hit.is_empty():
+			return Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.4
+	return Vector3.INF
+
+func _maintain_centipedes(delta: float) -> void:
+	var space := get_world_3d().direct_space_state
 	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
+	var bound_radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))
+	var bottom_y: float = float(layout.get("bottom_y", -3000.0))
+	var player_pos: Vector3 = Game.climber.global_position
+
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
-		var home: Vector3 = centipede.get_meta("race_spawn", centipede.global_position)
-		var near_start := centipede.global_position.y > -420.0 or centipede.global_position.distance_to(spawn) < 90.0
-		var bound_radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))
-		var left_cave := Vector2(centipede.global_position.x, centipede.global_position.z).length() > bound_radius + 8.0
-		if near_start or left_cave:
-			centipede.global_position = home
-	if Game.centipedes == null:
-		return
-	for registered in Game.centipedes:
-		if registered == null or not is_instance_valid(registered):
-			continue
-		if registered.global_position.distance_to(spawn) < 90.0 and _centipedes.size() > 0:
-			registered.global_position = _centipedes[0].get_meta("race_spawn", _centipedes[0].global_position)
+		var pos := centipede.global_position
+		var home: Vector3 = centipede.get_meta("race_spawn", pos)
 
-func _chase_player(centipede: Node3D, delta: float) -> void:
-	var player: Vector3 = Game.climber.global_position
-	var radius: float = float(layout["shaft_radius"]) - 4.0
-	var flat := Vector3(player.x, 0.0, player.z)
-	if flat.length() < 1.0:
-		flat = Vector3(radius, 0.0, 0.0)
+		# Only keep centipedes off the spawn overlook itself and inside the cave bounds — NEVER trap them below -420m!
+		var on_spawn_pad := pos.y > -35.0 or pos.distance_to(spawn) < 55.0
+		var flat_r := Vector2(pos.x, pos.z).length()
+		var left_cave := flat_r > bound_radius + 16.0 or pos.y < bottom_y - 4.0 or pos.y > float(layout.get("top_y", 64.0)) + 10.0
+		if on_spawn_pad or left_cave:
+			_teleport_centipede(centipede, home)
+			continue
+
+		# Gentle stuck-recovery: ONLY trigger when genuinely stuck for >22s or repeated pathing misses,
+		# and NEVER rubberband while right next to the player (<28m).
+		var cid := centipede.get_instance_id()
+		var mon: Dictionary = _centipede_monitors.get(cid, {"last_pos": pos, "stuck_time": 0.0, "cooldown": 0.0})
+		mon["cooldown"] = maxf(0.0, float(mon["cooldown"]) - delta)
+		if pos.distance_to(mon["last_pos"]) > 1.4:
+			mon["last_pos"] = pos
+			mon["stuck_time"] = 0.0
+		else:
+			mon["stuck_time"] = float(mon["stuck_time"]) + delta
+		_centipede_monitors[cid] = mon
+
+		if float(mon["cooldown"]) > 0.0 or space == null:
+			continue
+		var pf := centipede.get_node_or_null("Pathfinder")
+		var misses: int = int(pf.pathing_misses_in_a_row) if (pf and pf.get("pathing_misses_in_a_row") != null) else 0
+		var in_progress: bool = bool(pf.path_finding_in_progress) if (pf and pf.get("path_finding_in_progress") != null) else false
+		var dist_to_player := pos.distance_to(player_pos)
+		var truly_stuck := (misses >= 6) or (float(mon["stuck_time"]) >= 22.0 and not in_progress)
+		if truly_stuck and dist_to_player > 28.0 and player_pos.y < -100.0:
+			var target_spot := _pick_centipede_unstuck_spot(space, player_pos, bound_radius)
+			if target_spot != Vector3.INF:
+				_teleport_centipede(centipede, target_spot)
+				mon["last_pos"] = target_spot
+				mon["stuck_time"] = 0.0
+				mon["cooldown"] = 18.0
+				_centipede_monitors[cid] = mon
+
+func _pick_centipede_unstuck_spot(space: PhysicsDirectSpaceState3D, player_pos: Vector3, bound_radius: float) -> Vector3:
+	# Find an open climbable outer-wall spot ~50–75m away from the player (preferring below/beside them).
+	var base_a := atan2(player_pos.z, player_pos.x)
+	var offsets := [1.1, -1.1, 1.8, -1.8, 0.55, -0.55]
+	for off in offsets:
+		var a := base_a + float(off)
+		var probe_y := minf(-120.0, player_pos.y - 25.0)
+		var inner := Vector3(cos(a) * (bound_radius * 0.45), probe_y, sin(a) * (bound_radius * 0.45))
+		var outer := Vector3(cos(a) * (bound_radius + 14.0), probe_y, sin(a) * (bound_radius + 14.0))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(inner, outer, 1))
+		if not hit.is_empty():
+			var spot := Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+			if spot.distance_to(player_pos) > 35.0:
+				return spot
+	return Vector3.INF
+
+func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
+	var pf := centipede.get_node_or_null("Pathfinder")
+	if pf and pf.get("pathing_misses_in_a_row") != null:
+		pf.pathing_misses_in_a_row = 0
+	if centipede.has_method("try_to_teleport_to_location"):
+		centipede.try_to_teleport_to_location(dest)
 	else:
-		flat = flat.normalized() * min(flat.length() + 2.0, radius)
-	var target := Vector3(flat.x, player.y + 4.0, flat.z)
-	var speed := 7.0
-	if Game.active_balance_settings:
-		speed = float(Game.active_balance_settings.centipede_movement_speed_close)
-	var offset := target - centipede.global_position
-	if offset.length() < 0.2:
-		return
-	centipede.global_position += offset.normalized() * speed * delta
+		centipede.global_position = dest
+
+# --- Dark Cavern Environment starting at 0m (matches campaign 250m+ darkness immediately!) ---
 
 func _add_environment() -> void:
 	var env: Node = load("res://scenes/world_environment.tscn").instantiate()
+	if env.get("dist_below_player_origin_dir_light_should_be_enabled") != null:
+		env.dist_below_player_origin_dir_light_should_be_enabled = 0.0
 	add_child(env)
 	if env is WorldEnvironment and env.environment:
 		env.environment.fog_density = float(layout["fog"])
 		env.environment.background_color = Color(0.01, 0.009, 0.008)
-		env.environment.ambient_light_energy = 0.42
-
-	var sun := DirectionalLight3D.new()
-	sun.light_energy = 0.32
-	sun.light_color = Color(0.62, 0.56, 0.48)
-	sun.rotation_degrees = Vector3(-80.0, 20.0, 0.0)
-	add_child(sun)
+		env.environment.ambient_light_energy = 0.18
 
 func _add_closed_collision() -> void:
 	var radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))
@@ -175,16 +296,17 @@ func _spawn_transform(path: String, xform: Transform3D) -> void:
 	node.transform = xform
 	_set_piece_collision(node)
 
-func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val) -> void:
+func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: Node = self) -> Node3D:
 	var packed := _load_packed(path)
 	if packed == null:
-		return
+		return null
 	var node: Node3D = packed.instantiate()
-	add_child(node)
+	parent.add_child(node)
 	node.position = pos
 	node.rotation = rot
 	node.scale = scale_val if scale_val is Vector3 else Vector3.ONE * float(scale_val)
 	_set_piece_collision(node)
+	return node
 
 func _set_piece_collision(node: Node) -> void:
 	if node is CollisionObject3D:
@@ -193,8 +315,35 @@ func _set_piece_collision(node: Node) -> void:
 	for child in node.get_children():
 		_set_piece_collision(child)
 
-func _add_checkpoint_area(idx: int, entry: Dictionary) -> void:
+# --- Self-contained Checkpoint Groups + Live Jolt Physics Open-Air Accessibility Verification ---
+
+func _spawn_checkpoint_group(idx: int, entry: Dictionary) -> void:
 	var kiln_pos: Vector3 = entry["kiln"]
+	var yaw: float = float(entry.get("yaw", 0.0))
+
+	var group := Node3D.new()
+	group.name = "CheckpointGroup_%d" % idx
+	group.position = kiln_pos
+	add_child(group)
+	_checkpoint_groups.append(group)
+
+	# Flat circular altar stone seated cleanly beneath the kiln (top at local y = +0.04).
+	_spawn_scene(ALTAR_SCENE, Vector3(0.0, -0.75, 0.0), Vector3(0.0, yaw, 0.0), Vector3(1.6, 1.0, 1.6), group)
+	# Campaign Ancient_Kiln.glb at group origin.
+	_spawn_scene(KILN_SCENE, Vector3.ZERO, Vector3(0.0, yaw, 0.0), Vector3(1.15, 0.98, 1.15), group)
+	# Overhead blue Pyrelight.tscn mounted DIRECTLY on top of the kiln nozzle.
+	_spawn_scene(PYRELIGHT_SCENE, Vector3(0.0, 5.20, 0.0), Vector3.ZERO, Vector3(1.0, 3.365, 1.0), group)
+
+	# Glowing cyan kiln flowers (0 physics bodies) around the flat altar.
+	for fl in entry.get("flowers", []):
+		_spawn_scene(
+			String(fl["path"]),
+			fl["offset"],
+			Vector3(0.0, float(fl["yaw"]), 0.0),
+			Vector3.ONE * float(fl["scale"]),
+			group
+		)
+
 	var area := Area3D.new()
 	area.collision_layer = 0
 	area.collision_mask = 4
@@ -203,20 +352,20 @@ func _add_checkpoint_area(idx: int, entry: Dictionary) -> void:
 	sphere.radius = 6.5
 	shape.shape = sphere
 	area.add_child(shape)
-	area.position = kiln_pos + Vector3(0.0, 1.8, 0.0)
+	area.position = Vector3(0.0, 1.8, 0.0)
 	area.body_entered.connect(func(body: Node3D):
 		if body == Game.climber:
 			_trigger_checkpoint(idx)
 	)
-	add_child(area)
+	group.add_child(area)
 
 	# Campaign-matched kiln glow lighting the kiln base and surrounding cyan flowers.
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(0.20, 0.65, 0.56)
 	glow.light_energy = 3.6
 	glow.omni_range = 14.0
-	glow.position = kiln_pos + Vector3(0.0, 3.45, 0.0)
-	add_child(glow)
+	glow.position = Vector3(0.0, 3.45, 0.0)
+	group.add_child(glow)
 
 	var pool := SpotLight3D.new()
 	pool.light_color = Color(0.53, 1.0, 0.87)
@@ -224,8 +373,142 @@ func _add_checkpoint_area(idx: int, entry: Dictionary) -> void:
 	pool.spot_range = 6.2
 	pool.spot_angle = 62.0
 	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	pool.position = kiln_pos + Vector3(0.0, 2.35, 0.0)
-	add_child(pool)
+	pool.position = Vector3(0.0, 2.35, 0.0)
+	group.add_child(pool)
+
+func _collect_rids(node: Node, out: Array[RID]) -> void:
+	if node is CollisionObject3D:
+		out.append(node.get_rid())
+	for child in node.get_children():
+		_collect_rids(child, out)
+
+func _validate_all_checkpoints() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var shaft_r: float = float(layout.get("shaft_radius", 146.0))
+	for idx in _checkpoint_groups.size():
+		var group := _checkpoint_groups[idx]
+		if group == null or not is_instance_valid(group):
+			continue
+		var exclude: Array[RID] = []
+		_collect_rids(group, exclude)
+		var entry: Dictionary = _checkpoint_entries[idx]
+		var kp: Vector3 = entry["kiln"]
+
+		var best_kp := kp
+		var open_dir := _check_kiln_accessibility(space, kp, exclude)
+		if open_dir == Vector3.ZERO:
+			var relocated := _find_open_kiln_spot(space, kp, exclude, shaft_r)
+			if relocated.has("kiln"):
+				best_kp = relocated["kiln"]
+				open_dir = relocated["open_dir"]
+				if bool(relocated.get("needs_deck", false)):
+					_spawn_scene(DECK_SCENE, best_kp + Vector3(0.0, -3.2, 0.0), Vector3.ZERO, Vector3(1.5, 6.0, 1.5))
+				group.global_position = best_kp
+				entry["kiln"] = best_kp
+				if layout.has("checkpoints") and idx < layout["checkpoints"].size() and layout["checkpoints"][idx] is Dictionary:
+					layout["checkpoints"][idx]["kiln"] = best_kp
+
+		if open_dir == Vector3.ZERO:
+			open_dir = Vector3.RIGHT
+		var stand_cand := best_kp + open_dir * 3.5 + Vector3(0.0, 1.48, 0.0)
+		stand_cand = safe_stand_position(stand_cand)
+		entry["stand"] = stand_cand
+		checkpoints[idx] = stand_cand
+		if layout.has("checkpoints") and idx < layout["checkpoints"].size() and layout["checkpoints"][idx] is Dictionary:
+			layout["checkpoints"][idx]["stand"] = stand_cand
+
+func _check_kiln_accessibility(space: PhysicsDirectSpaceState3D, kp: Vector3, exclude: Array[RID], require_ground: bool = true) -> Vector3:
+	# 1. Solid ground directly below the kiln (unless placing a dedicated open-air deck).
+	if require_ground:
+		var rq_down := PhysicsRayQueryParameters3D.create(kp + Vector3(0.0, 0.9, 0.0), kp + Vector3(0.0, -2.8, 0.0), 1)
+		rq_down.exclude = exclude
+		if space.intersect_ray(rq_down).is_empty():
+			return Vector3.ZERO
+
+	# 2. Clear open headspace directly above (both down and up rays catch hollow enclosing Towers/TallCubes/roofs!).
+	var rq_sky_down := PhysicsRayQueryParameters3D.create(kp + Vector3(0.0, 22.0, 0.0), kp + Vector3(0.0, 0.9, 0.0), 1)
+	rq_sky_down.exclude = exclude
+	if not space.intersect_ray(rq_sky_down).is_empty():
+		return Vector3.ZERO
+	var rq_sky_up := PhysicsRayQueryParameters3D.create(kp + Vector3(0.0, 0.9, 0.0), kp + Vector3(0.0, 22.0, 0.0), 1)
+	rq_sky_up.exclude = exclude
+	if not space.intersect_ray(rq_sky_up).is_empty():
+		return Vector3.ZERO
+
+	# 3. Clear surrounding volume around kiln + lower beam so it is never embedded inside rock/walls/pillars.
+	var sphere := SphereShape3D.new()
+	sphere.radius = 2.9
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = sphere
+	sq.transform = Transform3D(Basis.IDENTITY, kp + Vector3(0.0, 3.25, 0.0))
+	sq.collision_mask = 1
+	sq.exclude = exclude
+	if not space.intersect_shape(sq, 1).is_empty():
+		return Vector3.ZERO
+
+	# 4. Accessible from outside in at least 5 of 8 horizontal directions (testing BOTH inward & outward rays!).
+	var center := kp + Vector3(0.0, 2.3, 0.0)
+	var open_count := 0
+	var first_open := Vector3.ZERO
+	for d in 8:
+		var a := TAU * float(d) / 8.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var near_pt := center + dir * 2.4
+		var far_in := center + dir * 34.0
+		var far_out := center + dir * 18.0
+		var rq_in := PhysicsRayQueryParameters3D.create(far_in, near_pt, 1)
+		rq_in.exclude = exclude
+		if not space.intersect_ray(rq_in).is_empty():
+			continue
+		var rq_out := PhysicsRayQueryParameters3D.create(near_pt, far_out, 1)
+		rq_out.exclude = exclude
+		if not space.intersect_ray(rq_out).is_empty():
+			continue
+		open_count += 1
+		if first_open == Vector3.ZERO:
+			first_open = dir
+	if open_count < 5:
+		return Vector3.ZERO
+	return first_open
+
+func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exclude: Array[RID], shaft_r: float) -> Dictionary:
+	# Spiral outward searching for an existing flat open-air stone deck/ledge near the original spot.
+	var radii := [8.0, 14.0, 20.0, 28.0, 36.0, 46.0, 58.0]
+	for r in radii:
+		for s in 16:
+			var a := TAU * float(s) / 16.0
+			var cx := origin.x + cos(a) * float(r)
+			var cz := origin.z + sin(a) * float(r)
+			if Vector2(cx, cz).length() > shaft_r - 12.0:
+				continue
+			var rq := PhysicsRayQueryParameters3D.create(Vector3(cx, origin.y + 20.0, cz), Vector3(cx, origin.y - 18.0, cz), 1)
+			rq.exclude = exclude
+			var hit := space.intersect_ray(rq)
+			if hit.is_empty():
+				continue
+			if Vector3(hit["normal"]).y < 0.72:
+				continue
+			var cand := Vector3(hit["position"]) + Vector3(0.0, 0.04, 0.0)
+			var open_dir := _check_kiln_accessibility(space, cand, exclude, true)
+			if open_dir != Vector3.ZERO:
+				return {"kiln": cand, "open_dir": open_dir, "needs_deck": false}
+
+	# Fallback: probe all 8 compass directions (starting inward toward shaft center) until completely open air,
+	# then seat a clean circular stone deck underneath so no kiln is ever left buried.
+	var flat := Vector3(origin.x, 0.0, origin.z)
+	var base_a := atan2(-flat.z, -flat.x) if flat.length() > 1.0 else 0.0
+	for step_r in [14.0, 24.0, 36.0, 48.0, 62.0]:
+		for d in 8:
+			var a := base_a + TAU * float(d) / 8.0
+			var cand := Vector3(origin.x + cos(a) * float(step_r), origin.y, origin.z + sin(a) * float(step_r))
+			if Vector2(cand.x, cand.z).length() > shaft_r - 18.0:
+				continue
+			var open_dir := _check_kiln_accessibility(space, cand, exclude, false)
+			if open_dir != Vector3.ZERO:
+				return {"kiln": cand, "open_dir": open_dir, "needs_deck": true}
+	return {}
 
 func _trigger_checkpoint(idx: int) -> void:
 	if _triggered_checkpoints.has(idx):
@@ -297,20 +580,6 @@ func safe_stand_position(pos: Vector3, climber: Node3D = null) -> Vector3:
 			return test
 		test.y += 0.45
 	return test
-
-func _lift_clear_of_geometry(climber: Node3D) -> void:
-	if climber == null or not is_instance_valid(climber):
-		return
-	if not is_inside_tree():
-		return
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	if not is_instance_valid(climber) or not is_inside_tree():
-		return
-	var cleared := safe_stand_position(climber.global_position, climber)
-	climber.global_position = cleared
-	layout["spawn"] = cleared
-	last_checkpoint = cleared
 
 func note_checkpoint(player_position: Vector3) -> void:
 	for idx in _checkpoint_entries.size():

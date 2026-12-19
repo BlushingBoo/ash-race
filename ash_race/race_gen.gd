@@ -179,7 +179,8 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		_scatter_bonus_pickups(pickups, bonus_spots, rng, is_hero)
 
 		if bool(spec["centipede"]) and depth_now >= next_centipede_depth:
-			centipede_spawns.append(stand + Vector3(0.0, 1.8, 0.0))
+			var cent_spot := _wall_point(shell, bay_angle, y - 6.0, 10.0)
+			centipede_spawns.append(cent_spot)
 			next_centipede_depth += 1000.0
 
 		last_stand = stand
@@ -233,8 +234,9 @@ func _pick_bay_angle(rng: RandomNumberGenerator, biome: String, zone_axis: float
 			var offset := rng.randf_range(-0.62, 0.62)
 			return fposmod(zone_axis + offset, TAU)
 		"sunken_warren", "root_labyrinth":
-			# Slight weaving biased toward the denser hemisphere while still threading the middle.
-			var bias := rng.randf_range(-0.85, 0.85)
+			# Alternate cleanly left/right of zone_axis so consecutive plazas don't stack vertical columns directly on top of each other!
+			var side_sign := 1.0 if bay % 2 == 0 else -1.0
+			var bias := side_sign * rng.randf_range(0.45, 0.92)
 			return fposmod(zone_axis + bias, TAU)
 		_:
 			# central_monolith: orbit the offset central spire smoothly.
@@ -459,8 +461,8 @@ func _monumental_plaza(pieces: Array, rng: RandomNumberGenerator, top_center: Ve
 			pieces.append(_piece_v(ROCKS[1], top_center + Vector3(0.0, -2.5 - 8.93 * rock_sy, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 0.76, rock_sy, radius_mul * 0.76)))
 			pieces.append(_piece_v(MASSES[rng.randi_range(0, MASSES.size() - 1)], top_center + Vector3(0.0, -4.5 - 12.2 * mass_sy, 0.0), Vector3(0.0, yaw + 0.8, 0.0), Vector3(radius_mul * 0.50, mass_sy, radius_mul * 0.50)))
 		1:
-			pieces.append(_piece_v(TOWER, top_center + Vector3(0.0, -2.4 - 26.57 * 1.35, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 1.15, 1.35, radius_mul * 1.15)))
-			pieces.append(_piece_v(BASTION, top_center + Vector3(0.0, -2.4 - 5.61 * 1.55, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(radius_mul * 0.90, 1.55, radius_mul * 0.90)))
+			pieces.append(_piece_v(TOWER, top_center + Vector3(0.0, -2.4 - 26.57 * 0.95, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 1.10, 0.95, radius_mul * 1.10)))
+			pieces.append(_piece_v(BASTION, top_center + Vector3(0.0, -2.4 - 5.61 * 1.35, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(radius_mul * 0.90, 1.35, radius_mul * 0.90)))
 		2:
 			var spike_sy := radius_mul * 0.45
 			pieces.append(_piece_v(BASTION, top_center + Vector3(0.0, -2.4 - 5.61 * 1.5, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 0.92, 1.5, radius_mul * 0.92)))
@@ -1301,36 +1303,39 @@ func _is_far_horizontally(pt: Vector3, others: Array[Vector3], min_dist: float) 
 			return false
 	return true
 
-func _add_checkpoint(pieces: Array, rng: RandomNumberGenerator, stand: Vector3, angle: float, deck_radius: float) -> Dictionary:
-	# Raised flat circular altar stone seated cleanly above any underlying deck cap or viaduct slab:
-	# Stone_03.glb half-height = 0.79m, radius = 4.08m * 1.6 = 6.53m -> top sits dead-flat at surface_y.
+func _add_checkpoint(_pieces: Array, rng: RandomNumberGenerator, stand: Vector3, angle: float, deck_radius: float) -> Dictionary:
+	# Checkpoint visuals (altar, kiln, overhead Pyrelight, glowing flowers) are returned in the checkpoint record
+	# so race_world.gd mounts them as a single CheckpointGroup that can be physics-verified for open-air accessibility.
 	var surface_y := stand.y + 0.18
 	var kiln_pos := Vector3(stand.x, surface_y - 0.04, stand.z)
 	var yaw := _yaw_radial(angle)
 
-	pieces.append(_piece_v(LEDGE, Vector3(stand.x, surface_y - 0.79, stand.z), Vector3(0.0, yaw, 0.0), Vector3(1.6, 1.0, 1.6)))
-	# Campaign Ancient_Kiln.glb scale (~1.15, 0.98, 1.15), nozzle top sits at kiln_pos.y + 4.39m.
-	pieces.append(_piece_v(KILN, kiln_pos, Vector3(0.0, yaw, 0.0), Vector3(1.15, 0.98, 1.15)))
-	# Blue Pyrelight.tscn mounted DIRECTLY ON TOP of the kiln nozzle shooting straight upward!
-	pieces.append(_piece_v(LIGHT, kiln_pos + Vector3(0.0, 5.20, 0.0), Vector3.ZERO, Vector3(1.0, 3.365, 1.0)))
-
-	# Scatter campaign glowing cyan kiln flowers on guaranteed solid stone ground around the kiln (0 physics bodies!).
-	var max_flower_r := minf(maxf(5.6, deck_radius - 1.4), 6.1)
+	var max_flower_r := minf(maxf(5.4, deck_radius - 1.4), 6.0)
 	var flower_count := rng.randi_range(12, 16)
+	var flowers: Array = []
 	for i in flower_count:
 		var fa := float(i) * (TAU / float(flower_count)) + rng.randf_range(-0.22, 0.22)
-		var ring_r := rng.randf_range(2.15, 4.8) if i < 9 else rng.randf_range(4.2, max_flower_r)
-		var fpos := Vector3(kiln_pos.x + cos(fa) * ring_r, surface_y - 0.02, kiln_pos.z + sin(fa) * ring_r)
+		var ring_r := rng.randf_range(2.15, 4.7) if i < 9 else rng.randf_range(4.1, max_flower_r)
 		var use_large := (i % 2 == 0)
 		var pool: Array = KILN_PLANTS_L if use_large else KILN_PLANTS_S
 		var ppath: String = pool[rng.randi_range(0, pool.size() - 1)]
 		var fscale := rng.randf_range(1.05, 1.65) if use_large else rng.randf_range(1.2, 1.85)
-		pieces.append(_piece_v(ppath, fpos, Vector3(0.0, rng.randf_range(0.0, TAU), 0.0), Vector3.ONE * fscale))
+		flowers.append({
+			"path": ppath,
+			"offset": Vector3(cos(fa) * ring_r, 0.02, sin(fa) * ring_r),
+			"yaw": rng.randf_range(0.0, TAU),
+			"scale": fscale,
+		})
 
-	# Safe respawn stand point 3.5m beside the kiln on the flat altar stone, well clear of the kiln collider.
 	var tangent := Vector3(-sin(angle), 0.0, cos(angle))
 	var respawn_stand := Vector3(kiln_pos.x, surface_y + 1.45, kiln_pos.z) + tangent * 3.5
-	return {"stand": respawn_stand, "kiln": kiln_pos}
+	return {
+		"stand": respawn_stand,
+		"kiln": kiln_pos,
+		"yaw": yaw,
+		"angle": angle,
+		"flowers": flowers,
+	}
 
 # --- Exact point-to-point structural builders ---
 
