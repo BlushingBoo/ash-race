@@ -22,8 +22,8 @@ The generated shaft is built by the mod. It is separate from the authored campai
 ## Install
 
 1. Start Idols of Ash once, then quit, so the game creates its user folder.
-2. Copy `install.bat`, `override.cfg`, and the `ash_race` folder into the game folder, next to `idols_of_ash.exe`.
-3. Run `install.bat`.
+2. Copy `install.bat`, `override.cfg`, and the `ash_race` folder into the game folder, next to `idols_of_ash.exe`. The `ash_race` folder has to be there when the installer runs. `install.bat` and `override.cfg` alone are not enough.
+3. Run `install.bat`. It copies the scripts into the Idols of Ash user folder. The Steam folder itself only needs `override.cfg` after that.
 4. Start the game. A short **Ash Race loaded** line should appear. Open **ASH RACE** from the main menu or the pause menu.
 
 The installer copies the scripts to:
