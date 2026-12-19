@@ -6,7 +6,7 @@ signal checkpoint_reached(stand: Vector3)
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
-var last_checkpoint: Vector3 = Vector3(0.0, 1.8, 0.0)
+var last_checkpoint: Vector3 = Vector3(0.0, 12.0, 0.0)
 var _finish_armed := false
 var _centipede: Node3D
 var _centipede_last: Vector3 = Vector3.ZERO
@@ -21,11 +21,8 @@ func build(p_layout: Dictionary) -> void:
 	checkpoints.append(layout["spawn"])
 
 	_add_environment()
-	_add_closed_collision()
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
-	for landing in layout["landings"]:
-		_add_landing(landing)
 	for pickup_position in layout["pickups"]:
 		_spawn_scene("res://Treasure_Pickup.tscn", pickup_position, Vector3.ZERO, 1.0)
 	for stand in layout["checkpoints"]:
@@ -125,14 +122,14 @@ func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale: float) -> voi
 	node.position = pos
 	node.rotation = rot
 	node.scale = Vector3.ONE * scale
-	_mute_piece_collision(node)
+	_set_piece_collision(node)
 
-func _mute_piece_collision(node: Node) -> void:
+func _set_piece_collision(node: Node) -> void:
 	if node is CollisionObject3D:
-		node.collision_layer = 0
-		node.collision_mask = 0
+		node.collision_layer = 1
+		node.collision_mask = 1
 	for child in node.get_children():
-		_mute_piece_collision(child)
+		_set_piece_collision(child)
 
 func _add_checkpoint_area(stand: Vector3) -> void:
 	var area := Area3D.new()
@@ -157,10 +154,10 @@ func _add_finish() -> void:
 	area.collision_mask = 4
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(12.0, 3.4, 12.0)
+	box.size = Vector3(28.0, 8.0, 28.0)
 	shape.shape = box
 	area.add_child(shape)
-	area.position = Vector3(0.0, float(layout["finish_y"]) + 1.8, 0.0)
+	area.position = layout["finish_position"]
 	area.body_entered.connect(func(body: Node3D):
 		if _finish_armed and body == Game.climber:
 			finished.emit()
@@ -176,7 +173,7 @@ func _add_catch_floor() -> void:
 	box.size = Vector3(float(layout["shaft_radius"]) * 2.2, 2.4, float(layout["shaft_radius"]) * 2.2)
 	shape.shape = box
 	kill.add_child(shape)
-	kill.position = Vector3(0.0, float(layout["bottom_y"]) + 1.2, 0.0)
+	kill.position = Vector3(0.0, float(layout["bottom_y"]) - 10.0, 0.0)
 	kill.body_entered.connect(func(body: Node3D):
 		if body == Game.climber:
 			fell_out.emit()

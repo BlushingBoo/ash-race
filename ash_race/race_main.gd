@@ -499,18 +499,24 @@ func _watch_race_scene() -> void:
 		return
 	var path := String(scene.scene_file_path)
 	if path == "res://scenes/MainMenu.tscn":
-		race_active = false
-		race_scene_seen = false
+		_end_race_session()
 		return
 	_begin_local_race(race_seed, race_difficulty)
 
-func _leave() -> void:
+func _end_race_session() -> void:
 	race_active = false
+	race_scene_seen = false
 	local_finished = false
 	practice_run = false
-	net.leave()
+	menu_button = null
 	ui.hide_all()
 	_restore_menu_nodes()
+	if load_banner and is_instance_valid(load_banner):
+		load_banner.queue_free()
+
+func _leave() -> void:
+	_end_race_session()
+	net.leave()
 	if get_tree().current_scene and get_tree().current_scene.name == "AshRaceWorld":
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 
