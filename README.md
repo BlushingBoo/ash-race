@@ -17,7 +17,7 @@ This repository contains only the mod. It does not include Idols of Ash. You nee
 - Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
 - Falling or dying returns you to the last ledge you stood on. The clock keeps running.
 
-The generated shaft is built by the mod. It is separate from the authored campaign maps.
+The generated shaft is built by the mod. It is separate from the authored campaign maps. Each race is a closed cavern: the outer wall is a ring of long faces, and the descent inside is built from larger structures that stay attached to that wall.
 
 ## Install
 

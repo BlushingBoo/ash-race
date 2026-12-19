@@ -122,9 +122,9 @@ func _add_closed_collision() -> void:
 	for i in 24:
 		var angle := TAU * float(i) / 24.0
 		_box(
-			Vector3(cos(angle) * (radius + 22.0), mid_y, sin(angle) * (radius + 22.0)),
-			Vector3(6.0, height, TAU * (radius + 22.0) / 24.0 + 2.0),
-			Vector3(0.0, angle, 0.0)
+			Vector3(cos(angle) * (radius + 8.0), mid_y, sin(angle) * (radius + 8.0)),
+			Vector3(6.0, height, TAU * (radius + 8.0) / 24.0 + 3.0),
+			Vector3(0.0, -angle, 0.0)
 		)
 	_box(Vector3(0.0, top + 1.2, 0.0), Vector3(radius * 2.3, 2.0, radius * 2.3), Vector3.ZERO)
 	_box(Vector3(0.0, bottom - 1.0, 0.0), Vector3(radius * 2.3, 2.0, radius * 2.3), Vector3.ZERO)
