@@ -18,7 +18,6 @@ func build(p_layout: Dictionary) -> void:
 	for point in layout["checkpoints"]:
 		checkpoints.append(point)
 	checkpoints.append(layout["spawn"])
-	_spawn_scene("res://Art/Pyrelight.tscn", layout["spawn"] + Vector3(0.0, 2.2, 0.0), Vector3.ZERO, Vector3.ONE * 1.15)
 
 	_add_environment()
 	_add_closed_collision()
@@ -220,6 +219,12 @@ func _add_finish() -> void:
 			finished.emit()
 	)
 	add_child(area)
+	var beacon := OmniLight3D.new()
+	beacon.light_color = Color(1.0, 0.62, 0.28)
+	beacon.light_energy = 2.8
+	beacon.omni_range = 48.0
+	beacon.position = layout["finish_position"] + Vector3(0.0, 4.0, 0.0)
+	add_child(beacon)
 
 func _add_catch_floor() -> void:
 	var kill := Area3D.new()
@@ -251,19 +256,21 @@ func _lift_clear_of_geometry(climber: Node3D) -> void:
 	if space == null:
 		return
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.32
-	shape.height = 1.5
-	for i in 16:
+	shape.radius = 0.54
+	shape.height = 1.68
+	for i in 24:
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = shape
-		query.transform = Transform3D(Basis.IDENTITY, climber.global_position + Vector3(0.0, 0.78, 0.0))
+		query.transform = Transform3D(Basis.IDENTITY, climber.global_position)
 		query.collision_mask = 1
 		if climber is CollisionObject3D:
 			query.exclude = [climber.get_rid()]
 		if space.intersect_shape(query, 1).is_empty():
+			layout["spawn"] = climber.global_position
 			last_checkpoint = climber.global_position
 			return
-		climber.global_position.y += 0.35
+		climber.global_position.y += 0.45
+	layout["spawn"] = climber.global_position
 	last_checkpoint = climber.global_position
 
 func note_checkpoint(player_position: Vector3) -> void:
