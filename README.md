@@ -12,8 +12,8 @@ This repository contains only the mod. It does not include Idols of Ash. You nee
 - A solo practice race
 - Three difficulties:
   - **Ash**: about 2500 m, one centipede
-  - **Nightmare**: about 3000 m, faster centipede
-  - **Cinder**: about 5200 m, no centipede
+  - **Nightmare**: about 4000 m, faster centipede, fewer checkpoints
+  - **Cinder**: about 6000 m, no centipede, half as many checkpoints per distance
 - Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
 - Falling or dying returns you to the last ledge you stood on. The clock keeps running.
 

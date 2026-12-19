@@ -16,6 +16,7 @@ var _checkpoint_entries: Array[Dictionary] = []
 var _checkpoint_groups: Array[Node3D] = []
 var _triggered_checkpoints: Dictionary = {}
 var _checkpoint_dwell: Dictionary = {}
+var _pickups: Array[Node3D] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
@@ -30,6 +31,7 @@ func build(p_layout: Dictionary) -> void:
 	_checkpoint_groups.clear()
 	_triggered_checkpoints.clear()
 	_checkpoint_dwell.clear()
+	_pickups.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
 
@@ -92,6 +94,7 @@ func _post_physics_setup() -> void:
 		layout["spawn"] = cleared
 		last_checkpoint = cleared
 	_validate_all_checkpoints()
+	_validate_all_pickups()
 	_snap_centipedes_to_surface()
 
 func arm_finish() -> void:
@@ -289,6 +292,81 @@ func _spawn_pickup(pos: Vector3) -> void:
 	var pickup: Node3D = packed.instantiate()
 	add_child(pickup)
 	pickup.position = pos
+	_pickups.append(pickup)
+
+func _validate_all_pickups() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var finish_pos: Vector3 = layout.get("finish_position", Vector3.INF)
+	var kept: Array[Node3D] = []
+	for pickup in _pickups:
+		if pickup == null or not is_instance_valid(pickup):
+			continue
+		var pos := pickup.global_position
+		if _should_prune_pickup(space, pickup, pos, finish_pos):
+			pickup.queue_free()
+		else:
+			kept.append(pickup)
+	_pickups = kept
+
+func _should_prune_pickup(space: PhysicsDirectSpaceState3D, pickup: Node3D, pos: Vector3, finish_pos: Vector3) -> bool:
+	# 1. Skip pickups right next to any validated checkpoint kiln or the finish goal.
+	for entry in _checkpoint_entries:
+		var kp: Vector3 = entry["kiln"]
+		if pos.distance_to(kp) < 28.0:
+			return true
+	if finish_pos != Vector3.INF and pos.distance_to(finish_pos) < 26.0:
+		return true
+
+	var exclude: Array[RID] = []
+	_collect_rids(pickup, exclude)
+
+	# 2. Prune if embedded inside or clipping any wall/rock/beam geometry.
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.85
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = sphere
+	sq.transform = Transform3D(Basis.IDENTITY, pos)
+	sq.collision_mask = 1
+	sq.exclude = exclude
+	if not space.intersect_shape(sq, 1).is_empty():
+		return true
+
+	# 3. Prune if enclosed inside a hollow mesh or pinned under a low ceiling.
+	var rq_up := PhysicsRayQueryParameters3D.create(pos, pos + Vector3(0.0, 2.2, 0.0), 1)
+	rq_up.exclude = exclude
+	if not space.intersect_ray(rq_up).is_empty():
+		return true
+	var rq_down_in := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 2.2, 0.0), pos, 1)
+	rq_down_in.exclude = exclude
+	if not space.intersect_ray(rq_down_in).is_empty():
+		return true
+
+	# 4. Require solid walkable ground directly below so pickups don't float in empty void.
+	var rq_floor := PhysicsRayQueryParameters3D.create(pos, pos + Vector3(0.0, -3.5, 0.0), 1)
+	rq_floor.exclude = exclude
+	var floor_hit := space.intersect_ray(rq_floor)
+	if floor_hit.is_empty() or Vector3(floor_hit["normal"]).y < 0.65:
+		return true
+
+	# 5. Require at least 3 of 6 horizontal approach directions clear (never sealed inside a wall cavity).
+	var open_dirs := 0
+	for d in 6:
+		var a := TAU * float(d) / 6.0
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var near_pt := pos + dir * 0.35
+		var far_pt := pos + dir * 2.4
+		var rq_out := PhysicsRayQueryParameters3D.create(near_pt, far_pt, 1)
+		rq_out.exclude = exclude
+		if not space.intersect_ray(rq_out).is_empty():
+			continue
+		var rq_in := PhysicsRayQueryParameters3D.create(far_pt, near_pt, 1)
+		rq_in.exclude = exclude
+		if not space.intersect_ray(rq_in).is_empty():
+			continue
+		open_dirs += 1
+	return open_dirs < 3
 
 func _spawn_transform(path: String, xform: Transform3D) -> void:
 	var packed := _load_packed(path)
