@@ -492,9 +492,15 @@ func _clear_ghosts() -> void:
 	ghosts.clear()
 
 func _on_checkpoint(_stand: Vector3) -> void:
+	var climber = Game.climber
+	if climber and is_instance_valid(climber):
+		if climber.has_method("heal"):
+			climber.heal(climber.healthMax)
+		climber.health = climber.healthMax
+		climber.lethalDamageHandled = false
 	var messages := get_node_or_null("/root/OnscreenMessage")
-	if messages:
-		messages.display("The ashes will remember you")
+	if messages and messages.has_method("display"):
+		messages.display("These ashes will remember you")
 
 func _on_local_finish() -> void:
 	if local_finished or countdown > 0.0:
@@ -536,6 +542,8 @@ func _respawn() -> void:
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
 	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
+	if world.has_method("safe_stand_position"):
+		dest = world.safe_stand_position(dest, climber)
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)

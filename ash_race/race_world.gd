@@ -6,6 +6,8 @@ signal checkpoint_reached(stand: Vector3)
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
+var _checkpoint_entries: Array[Dictionary] = []
+var _triggered_checkpoints: Dictionary = {}
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
@@ -15,9 +17,13 @@ func build(p_layout: Dictionary) -> void:
 	layout = p_layout
 	name = "AshRaceWorld"
 	checkpoints.clear()
-	for point in layout["checkpoints"]:
-		checkpoints.append(point)
-	checkpoints.append(layout["spawn"])
+	_checkpoint_entries.clear()
+	_triggered_checkpoints.clear()
+	for entry in layout["checkpoints"]:
+		var stand_pos: Vector3 = entry["stand"] if entry is Dictionary else entry
+		var kiln_pos: Vector3 = entry["kiln"] if entry is Dictionary else stand_pos
+		checkpoints.append(stand_pos)
+		_checkpoint_entries.append({"stand": stand_pos, "kiln": kiln_pos})
 
 	_add_environment()
 	_add_closed_collision()
@@ -25,8 +31,8 @@ func build(p_layout: Dictionary) -> void:
 		_spawn_piece(piece)
 	for pickup_position in layout["pickups"]:
 		_spawn_pickup(pickup_position)
-	for stand in layout["checkpoints"]:
-		_add_checkpoint_area(stand)
+	for idx in _checkpoint_entries.size():
+		_add_checkpoint_area(idx, _checkpoint_entries[idx])
 	_add_finish()
 	_add_catch_floor()
 
@@ -187,22 +193,49 @@ func _set_piece_collision(node: Node) -> void:
 	for child in node.get_children():
 		_set_piece_collision(child)
 
-func _add_checkpoint_area(stand: Vector3) -> void:
+func _add_checkpoint_area(idx: int, entry: Dictionary) -> void:
+	var kiln_pos: Vector3 = entry["kiln"]
 	var area := Area3D.new()
 	area.collision_layer = 0
 	area.collision_mask = 4
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 3.6
+	sphere.radius = 6.5
 	shape.shape = sphere
 	area.add_child(shape)
-	area.position = stand
+	area.position = kiln_pos + Vector3(0.0, 1.8, 0.0)
 	area.body_entered.connect(func(body: Node3D):
-		if body == Game.climber and body.global_position.distance_to(stand) < 4.2:
-			last_checkpoint = stand
-			checkpoint_reached.emit(stand)
+		if body == Game.climber:
+			_trigger_checkpoint(idx)
 	)
 	add_child(area)
+
+	# Campaign-matched kiln glow lighting the kiln base and surrounding cyan flowers.
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.20, 0.65, 0.56)
+	glow.light_energy = 3.6
+	glow.omni_range = 14.0
+	glow.position = kiln_pos + Vector3(0.0, 3.45, 0.0)
+	add_child(glow)
+
+	var pool := SpotLight3D.new()
+	pool.light_color = Color(0.53, 1.0, 0.87)
+	pool.light_energy = 24.0
+	pool.spot_range = 6.2
+	pool.spot_angle = 62.0
+	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	pool.position = kiln_pos + Vector3(0.0, 2.35, 0.0)
+	add_child(pool)
+
+func _trigger_checkpoint(idx: int) -> void:
+	if _triggered_checkpoints.has(idx):
+		return
+	if idx < 0 or idx >= _checkpoint_entries.size():
+		return
+	_triggered_checkpoints[idx] = true
+	var stand: Vector3 = _checkpoint_entries[idx]["stand"]
+	last_checkpoint = stand
+	checkpoint_reached.emit(stand)
 
 func _add_finish() -> void:
 	var area := Area3D.new()
@@ -243,6 +276,28 @@ func _add_catch_floor() -> void:
 	)
 	add_child(kill)
 
+func safe_stand_position(pos: Vector3, climber: Node3D = null) -> Vector3:
+	if not is_inside_tree():
+		return pos
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return pos
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.54
+	shape.height = 1.68
+	var test := pos
+	for i in 24:
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape
+		query.transform = Transform3D(Basis.IDENTITY, test)
+		query.collision_mask = 1
+		if climber is CollisionObject3D:
+			query.exclude = [climber.get_rid()]
+		if space.intersect_shape(query, 1).is_empty():
+			return test
+		test.y += 0.45
+	return test
+
 func _lift_clear_of_geometry(climber: Node3D) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
@@ -252,33 +307,18 @@ func _lift_clear_of_geometry(climber: Node3D) -> void:
 	await get_tree().physics_frame
 	if not is_instance_valid(climber) or not is_inside_tree():
 		return
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return
-	var shape := CapsuleShape3D.new()
-	shape.radius = 0.54
-	shape.height = 1.68
-	for i in 24:
-		var query := PhysicsShapeQueryParameters3D.new()
-		query.shape = shape
-		query.transform = Transform3D(Basis.IDENTITY, climber.global_position)
-		query.collision_mask = 1
-		if climber is CollisionObject3D:
-			query.exclude = [climber.get_rid()]
-		if space.intersect_shape(query, 1).is_empty():
-			layout["spawn"] = climber.global_position
-			last_checkpoint = climber.global_position
-			return
-		climber.global_position.y += 0.45
-	layout["spawn"] = climber.global_position
-	last_checkpoint = climber.global_position
+	var cleared := safe_stand_position(climber.global_position, climber)
+	climber.global_position = cleared
+	layout["spawn"] = cleared
+	last_checkpoint = cleared
 
 func note_checkpoint(player_position: Vector3) -> void:
-	for point in checkpoints:
-		if player_position.distance_to(point) < 4.0 and abs(player_position.y - point.y) < 2.4:
-			if point.y < last_checkpoint.y - 0.5:
-				last_checkpoint = point
-				checkpoint_reached.emit(point)
+	for idx in _checkpoint_entries.size():
+		if _triggered_checkpoints.has(idx):
+			continue
+		var kiln_pos: Vector3 = _checkpoint_entries[idx]["kiln"]
+		if player_position.distance_to(kiln_pos + Vector3(0.0, 1.5, 0.0)) < 6.5 and absf(player_position.y - kiln_pos.y) < 4.5:
+			_trigger_checkpoint(idx)
 
 func _box(pos: Vector3, size: Vector3, rot: Vector3) -> void:
 	var body := StaticBody3D.new()
