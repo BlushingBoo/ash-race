@@ -14,6 +14,7 @@ var leave_banner: CanvasLayer
 var menu_host: Node
 var hidden_menu_nodes: Array[CanvasItem] = []
 var load_banner: CanvasLayer
+var leaving := false
 var mod_ready := false
 var race_active := false
 var race_scene_seen := false
@@ -86,7 +87,6 @@ func _process(delta: float) -> void:
 	net.pump()
 	_ensure_menu_button()
 	_ensure_pause_button()
-	_ensure_leave_banner()
 	_watch_race_scene()
 	if ui.menu_open() and not race_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -149,46 +149,29 @@ func _ensure_pause_button() -> void:
 		return
 	var box := resume.get_parent()
 	var existing := box.find_child("AshRacePauseButton", false, false)
-	if existing is Button:
-		pause_button = existing
-		pause_button.text = "LEAVE RACE" if race_active else "ASH RACE"
-		return
-	pause_button = Button.new()
-	pause_button.name = "AshRacePauseButton"
-	pause_button.text = "LEAVE RACE" if race_active else "ASH RACE"
-	if resume is Button:
-		pause_button.theme = resume.theme
-		pause_button.add_theme_font_size_override("font_size", 20)
 	if race_active:
-		pause_button.pressed.connect(_leave)
-	else:
-		pause_button.pressed.connect(_open_from_pause)
-	box.add_child(pause_button)
-	_ensure_leave_banner()
-	if resume:
-		box.move_child(pause_button, resume.get_index() + 1)
-	_log("Added Ash Race to the pause menu")
-
-func _ensure_leave_banner() -> void:
-	if not race_active:
+		if existing:
+			existing.queue_free()
+		pause_button = null
 		if leave_banner and is_instance_valid(leave_banner):
 			leave_banner.queue_free()
 			leave_banner = null
 		return
-	if leave_banner and is_instance_valid(leave_banner):
-		leave_banner.visible = get_tree().paused
+	if existing is Button:
+		pause_button = existing
+		pause_button.text = "ASH RACE"
 		return
-	leave_banner = CanvasLayer.new()
-	leave_banner.layer = 40
-	leave_banner.process_mode = Node.PROCESS_MODE_ALWAYS
-	var button := Button.new()
-	button.text = "LEAVE RACE"
-	button.position = Vector2(16, 48)
-	button.size = Vector2(140, 32)
-	button.pressed.connect(_leave)
-	leave_banner.add_child(button)
-	add_child(leave_banner)
-	leave_banner.visible = get_tree().paused
+	pause_button = Button.new()
+	pause_button.name = "AshRacePauseButton"
+	pause_button.text = "ASH RACE"
+	if resume is Button:
+		pause_button.theme = resume.theme
+		pause_button.add_theme_font_size_override("font_size", 20)
+	pause_button.pressed.connect(_open_from_pause)
+	box.add_child(pause_button)
+	if resume:
+		box.move_child(pause_button, resume.get_index() + 1)
+	_log("Added Ash Race to the pause menu")
 
 func _find_pause_menu() -> Node:
 	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
@@ -589,14 +572,38 @@ func _end_race_session() -> void:
 		load_banner.queue_free()
 
 func _leave() -> void:
+	if leaving:
+		return
+	leaving = true
+	call_deferred("_finish_leave")
+
+func _finish_leave() -> void:
 	get_tree().paused = false
 	_end_race_session()
 	net.leave()
 	ui.hide_all()
 	if leave_banner and is_instance_valid(leave_banner):
-		leave_banner.visible = false
-	if get_tree().current_scene and get_tree().current_scene.name == "AshRaceWorld":
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		leave_banner.queue_free()
+		leave_banner = null
+	if pause_button and is_instance_valid(pause_button):
+		pause_button.queue_free()
+		pause_button = null
+	if Game:
+		Game.active_run = false
+		Game.in_main_menu = true
+		Game.in_sandbox_mode = false
+		if Game.has_method("on_new_loaded_level"):
+			Game.on_new_loaded_level()
+	var loader := get_node_or_null("/root/SceneLoader")
+	if loader and loader.has_method("load_scene"):
+		loader.load_scene(_go_to_main_menu)
+	else:
+		_go_to_main_menu()
+
+func _go_to_main_menu() -> void:
+	leaving = false
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 
 func _close_results() -> void:
 	_leave()

@@ -20,6 +20,7 @@ func build(p_layout: Dictionary) -> void:
 	_spawn_scene("res://Art/Pyrelight.tscn", layout["spawn"] + Vector3(0.0, 2.2, 0.0), Vector3.ZERO, 1.15)
 
 	_add_environment()
+	_add_closed_collision()
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
 	for pickup_position in layout["pickups"]:
@@ -104,7 +105,7 @@ func _add_environment() -> void:
 	if env is WorldEnvironment and env.environment:
 		env.environment.fog_density = float(layout["fog"])
 		env.environment.background_color = Color(0.01, 0.009, 0.008)
-		env.environment.ambient_light_energy = 0.16
+		env.environment.ambient_light_energy = 0.28
 
 	var sun := DirectionalLight3D.new()
 	sun.light_energy = 0.18

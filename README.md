@@ -40,7 +40,7 @@ To remove the mod, delete `override.cfg`. You can also delete the `ash_race` use
 
 Ash Race is available as soon as the mod loads. It is not unlocked by finishing the campaign, and it does not use cloud saves. The game keeps campaign progress in local files under the Idols of Ash user folder.
 
-If the mod loaded, a short **Ash Race loaded** line appears at the top left. During a campaign run, press Escape and choose **ASH RACE**. On the main menu, the same entry sits under **START**.
+If the mod loaded, a short **Ash Race loaded** line appears at the top left. During a campaign run, press Escape and choose **ASH RACE**. On the main menu, the same entry sits under **START**. During a race, pause and choose **BACK TO MAIN MENU**. Ash Race stays on the menu afterward.
 
 **Practice:** open Ash Race, choose **Change difficulty** until the difficulty you want is shown, then **Practice this difficulty**.
 
