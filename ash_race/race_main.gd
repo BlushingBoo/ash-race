@@ -275,7 +275,7 @@ func _release_menu_input() -> void:
 		ui.menu_panel.offset_bottom = 120
 
 func _refresh_lobby_ui() -> void:
-	if race_active:
+	if race_active or not ui.menu_open():
 		return
 	var lines: PackedStringArray = []
 	lines.append("Difficulty: %s" % gen.difficulty_name(race_difficulty if not net.connected else net.difficulty))
@@ -586,8 +586,12 @@ func _end_race_session() -> void:
 		load_banner.queue_free()
 
 func _leave() -> void:
+	get_tree().paused = false
 	_end_race_session()
 	net.leave()
+	ui.hide_all()
+	if leave_banner and is_instance_valid(leave_banner):
+		leave_banner.visible = false
 	if get_tree().current_scene and get_tree().current_scene.name == "AshRaceWorld":
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 

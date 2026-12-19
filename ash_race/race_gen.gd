@@ -26,7 +26,7 @@ const WALL_WIDTH := 32.14
 const WALL_HEIGHT := 15.98
 
 const DIFFICULTIES := {
-	0: {"name": "Cinder", "depth": 5200.0, "band": 46.0, "radius": 170.0, "heals": 14, "centipede": false, "fog": 0.0024},
+	0: {"name": "Cinder", "depth": 5200.0, "band": 58.0, "radius": 170.0, "heals": 14, "centipede": false, "fog": 0.0024},
 	1: {"name": "Ash", "depth": 2500.0, "band": 20.0, "radius": 155.0, "heals": 8, "centipede": true, "fog": 0.0032},
 	2: {"name": "Nightmare", "depth": 3000.0, "band": 26.0, "radius": 145.0, "heals": 6, "centipede": true, "fog": 0.004},
 }
@@ -49,8 +49,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var centipede_spawns: Array = []
 
 	_add_landing(pieces, Vector3.ZERO, 0.0, 1.7)
-	# Start spur runs from the middle out to the wall so the opening is not a floating island.
-	_add_wall_chain(pieces, 0.0, -1.0, radius, 4)
+	_add_wall_feature(pieces, rng, 0.0, -1.0, radius, 0)
 
 	var y := 0.0
 	var band_index := 0
@@ -60,22 +59,25 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		band_index += 1
 		y -= band + rng.randf_range(-1.2, 1.2)
 		var depth_now := -y
+		var feature_count := 3 if difficulty != 0 else 2
 		var band_points: Array[Vector3] = []
-		var path_count := 1 if difficulty == 0 else 2
-		for path_i in path_count:
-			var path_angle := rng.randf() * TAU + float(path_i) * PI
-			var tip := _add_wall_chain(pieces, path_angle, y - float(path_i) * 1.6, radius, 4)
-			band_points.append(tip)
-			if band_index % 3 == 0:
-				_add_detail(pieces, rng, tip, path_angle, band_index + path_i)
+		for feature_i in feature_count:
+			var feature_angle := rng.randf() * TAU
+			var stand := _add_wall_feature(pieces, rng, feature_angle, y - float(feature_i) * 1.3, radius, band_index + feature_i)
+			band_points.append(stand)
 
-		# A few wall shelves reach inward and leave one side open so the drop is broken.
-		var open_angle := float(band_index) * 0.9
-		var shelf_y := y - band * 0.4
+		# A beam from one wall to the other, rooted at both ends.
 		if band_index % 2 == 0:
-			for shelf_i in 5:
-				var shelf_angle := open_angle + 0.7 + float(shelf_i) * 1.05
-				_add_wall_chain(pieces, shelf_angle, shelf_y, radius, 5)
+			var beam_angle := rng.randf() * TAU
+			var beam_y := y - band * 0.35
+			pieces.append(_piece(
+				BEAM,
+				Vector3(0.0, beam_y, 0.0),
+				Vector3(0.0, beam_angle, 0.08),
+				radius / 16.0
+			))
+			_add_wall_anchor(pieces, beam_angle, beam_y, radius)
+			_add_wall_anchor(pieces, beam_angle + PI, beam_y, radius)
 
 		if depth_now - last_checkpoint_depth >= 360.0:
 			var checkpoint: Vector3 = band_points[0] + Vector3(0.0, 1.4, 0.0)
@@ -113,16 +115,34 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		"spawn": Vector3(0.0, 0.08, 0.0),
 	}
 
-func _add_wall_chain(pieces: Array, angle: float, y: float, radius: float, steps: int) -> Vector3:
-	var tip := Vector3.ZERO
-	for step in steps:
-		var t := float(step) / float(maxi(steps - 1, 1))
-		var chain_radius := lerpf(radius * 0.92, 22.0, t)
-		var point := Vector3(cos(angle) * chain_radius, y - t * 2.2, sin(angle) * chain_radius)
-		_add_rock(pieces, point + Vector3(0.0, -1.8, 0.0), angle, 2.8)
-		pieces.append(_piece("res://Art/Stone_03.glb", point + Vector3(0.0, -0.7, 0.0), Vector3(0.0, angle, 0.0), 1.15))
-		tip = point
-	return tip
+func _add_wall_anchor(pieces: Array, angle: float, y: float, radius: float) -> void:
+	var wall_point := Vector3(cos(angle) * radius * 0.9, y, sin(angle) * radius * 0.9)
+	_add_rock(pieces, wall_point, angle, 2.2)
+
+func _add_wall_feature(pieces: Array, rng: RandomNumberGenerator, angle: float, y: float, radius: float, kind: int) -> Vector3:
+	var reach := rng.randf_range(radius * 0.42, radius * 0.72)
+	var stand := Vector3(cos(angle) * reach, y, sin(angle) * reach)
+	var wall := Vector3(cos(angle) * radius * 0.9, y, sin(angle) * radius * 0.9)
+	# Every feature starts in the outer wall, then reaches into the cave.
+	_add_rock(pieces, wall + Vector3(0.0, -1.2, 0.0), angle, rng.randf_range(2.6, 3.6))
+	var mid := (wall + stand) * 0.5
+	match kind % 6:
+		0:
+			pieces.append(_piece(WALL, mid + Vector3(0.0, -2.0, 0.0), Vector3(0.0, angle, 0.0), rng.randf_range(0.55, 0.8)))
+		1:
+			pieces.append(_piece(ARCHES[kind % ARCHES.size()], mid, Vector3(0.0, angle + PI * 0.5, 0.0), rng.randf_range(1.1, 1.6)))
+		2:
+			pieces.append(_piece(ROOTS, wall + Vector3(0.0, 3.0, 0.0), Vector3(0.3, angle, 0.1), rng.randf_range(0.35, 0.55)))
+			_add_rock(pieces, stand + Vector3(0.0, -1.4, 0.0), angle, 2.2)
+		3:
+			pieces.append(_piece(RAMPS[kind % RAMPS.size()], mid, Vector3(0.0, angle, 0.0), rng.randf_range(2.2, 3.0)))
+		4:
+			pieces.append(_piece(SPIKE_STONES[kind % SPIKE_STONES.size()], wall + Vector3(0.0, 1.5, 0.0), Vector3(0.6, angle, 0.2), rng.randf_range(0.7, 1.1)))
+			_add_rock(pieces, stand + Vector3(0.0, -1.6, 0.0), angle + 0.4, 2.0)
+		_:
+			pieces.append(_piece("res://Art/Stone_10.glb", stand + Vector3(0.0, -1.0, 0.0), Vector3(0.0, angle, 0.0), 1.15))
+	pieces.append(_piece("res://Art/Stone_03.glb", stand + Vector3(0.0, -0.8, 0.0), Vector3(0.0, angle, 0.0), 1.25))
+	return stand
 
 func _add_landing(pieces: Array, center: Vector3, yaw: float, scale: float) -> void:
 	pieces.append(_piece(
@@ -163,41 +183,39 @@ func _add_detail(pieces: Array, rng: RandomNumberGenerator, center: Vector3, yaw
 		))
 
 func _add_cave(pieces: Array, rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float) -> void:
-	var rock_scale := 6.0
-	var rock_span := 64.0
-	var shell_radius := radius + 10.0
-	var rock_count := int(ceil(TAU * shell_radius / rock_span))
-	var ring_y := top_y
-	var ring := 0
-	while ring_y > bottom_y:
-		var phase := float(ring) * 0.13
-		for s in rock_count:
-			var rock_angle := TAU * float(s) / float(rock_count) + phase
-			pieces.append(_piece(
-				ROCKS[0],
-				Vector3(cos(rock_angle) * shell_radius, ring_y - 7.0, sin(rock_angle) * shell_radius),
-				Vector3(rng.randf_range(-0.2, 0.2), rock_angle, rng.randf_range(-0.15, 0.15)),
-				rock_scale + rng.randf_range(-0.2, 0.3)
-			))
-		ring += 1
-		ring_y -= 46.0
-
-	var wall_scale := 2.3
+	var wall_scale := 1.8
 	var wall_width := WALL_WIDTH * wall_scale
 	var wall_height := WALL_HEIGHT * wall_scale
-	var wall_radius := radius + 30.0
-	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.85)))
-	var wall_y := top_y + 6.0
-	while wall_y > bottom_y - 6.0:
+	var wall_radius := radius + 4.0
+	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.72)))
+	var wall_y := top_y + 4.0
+	var ring := 0
+	while wall_y > bottom_y - 4.0:
+		var phase := float(ring) * 0.08
 		for s in segments:
-			var wall_angle := TAU * float(s) / float(segments)
+			var wall_angle := TAU * float(s) / float(segments) + phase
 			pieces.append(_piece(
 				WALL,
 				Vector3(cos(wall_angle) * wall_radius, wall_y - wall_height, sin(wall_angle) * wall_radius),
 				Vector3(0.0, wall_angle + PI * 0.5, 0.0),
 				wall_scale
 			))
-		wall_y -= wall_height * 0.95
+			if s % 3 == 0:
+				pieces.append(_piece(
+					ROCKS[0],
+					Vector3(cos(wall_angle) * (radius + 2.0), wall_y - wall_height * 0.55, sin(wall_angle) * (radius + 2.0)),
+					Vector3(rng.randf_range(-0.2, 0.2), wall_angle, rng.randf_range(-0.15, 0.15)),
+					rng.randf_range(3.2, 4.2)
+				))
+			if s % 3 == 0:
+				pieces.append(_piece(
+					SPIKE_STONES[(s + ring) % SPIKE_STONES.size()],
+					Vector3(cos(wall_angle) * (radius - 2.0), wall_y - wall_height * 0.4, sin(wall_angle) * (radius - 2.0)),
+					Vector3(0.4, wall_angle, 0.15),
+					rng.randf_range(0.55, 0.9)
+				))
+		ring += 1
+		wall_y -= wall_height * 0.92
 
 	for ring_i in 5:
 		var roof_radius := radius * (0.3 + 0.15 * ring_i)
