@@ -103,11 +103,11 @@ func _ensure_menu_button() -> void:
 		return
 	if race_active:
 		_end_race_session()
-	var tab := menu_ui.find_child("DefaultTab", true, false)
-	var host: Node = tab if tab else menu_ui
 	var existing := menu_ui.find_child("AshRaceButton", true, false)
-	if existing is Button:
+	if existing is Button and is_instance_valid(existing):
 		menu_button = existing
+		if menu_button.get_parent() != menu_ui:
+			menu_button.reparent(menu_ui)
 	else:
 		menu_button = Button.new()
 		menu_button.name = "AshRaceButton"
@@ -121,32 +121,31 @@ func _ensure_menu_button() -> void:
 			if font_size > 0:
 				menu_button.add_theme_font_size_override("font_size", font_size)
 		menu_button.pressed.connect(_open_lobby_menu)
-		host.add_child(menu_button)
+		menu_ui.add_child(menu_button)
 		_log("Added Ash Race to the main menu")
-	var list := menu_ui.find_child("MainList", true, false)
+	var quit_button := menu_ui.find_child("Quit", true, false)
 	menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	menu_button.size = Vector2(156, 28)
-	if list is Control:
-		var rect: Rect2 = list.get_global_rect()
-		menu_button.global_position = Vector2(rect.position.x + rect.size.x * 0.5 - 78.0, rect.end.y + 10.0)
+	if quit_button is Control:
+		var quit_rect: Rect2 = quit_button.get_global_rect()
+		menu_button.global_position = Vector2(quit_rect.position.x + quit_rect.size.x * 0.5 - 78.0, quit_rect.end.y + 8.0)
 	else:
 		var view := menu_ui.get_viewport().get_visible_rect().size
 		menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 150.0)
-	var tab_visible := true
-	if tab is CanvasItem:
-		tab_visible = tab.visible
-	menu_button.visible = tab_visible and not ui.menu_open()
+	var list := menu_ui.find_child("MainList", true, false)
+	var list_visible := false
+	if list is CanvasItem:
+		list_visible = list.visible
+	menu_button.visible = list_visible and not ui.menu_open()
 
 func _ensure_pause_button() -> void:
 	if ui and ui.menu_open():
 		return
-	var pause := _find_pause_menu()
-	if pause == null:
+	var resume := get_tree().root.find_child("Resume", true, false)
+	if resume == null or resume.get_parent() == null:
 		pause_button = null
 		return
-	var box := pause.find_child("VBoxContainer", true, false)
-	if box == null:
-		return
+	var box := resume.get_parent()
 	var existing := box.find_child("AshRacePauseButton", false, false)
 	if existing is Button:
 		pause_button = existing
@@ -155,7 +154,6 @@ func _ensure_pause_button() -> void:
 	pause_button = Button.new()
 	pause_button.name = "AshRacePauseButton"
 	pause_button.text = "LEAVE RACE" if race_active else "ASH RACE"
-	var resume := box.find_child("Resume", false, false)
 	if resume is Button:
 		pause_button.theme = resume.theme
 		pause_button.add_theme_font_size_override("font_size", 20)
@@ -486,7 +484,7 @@ func _clear_ghosts() -> void:
 func _on_checkpoint(_stand: Vector3) -> void:
 	var messages := get_node_or_null("/root/OnscreenMessage")
 	if messages:
-		messages.display("Checkpoint")
+		messages.display("The ashes will remember you")
 
 func _on_local_finish() -> void:
 	if local_finished or countdown > 0.0:

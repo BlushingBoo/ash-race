@@ -8,9 +8,7 @@ var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
-var _centipede: Node3D
-var _centipede_last: Vector3 = Vector3.ZERO
-var _centipede_still := 0.0
+var _centipedes: Array[Node3D] = []
 
 func build(p_layout: Dictionary) -> void:
 	layout = p_layout
@@ -19,6 +17,7 @@ func build(p_layout: Dictionary) -> void:
 	for point in layout["checkpoints"]:
 		checkpoints.append(point)
 	checkpoints.append(layout["spawn"])
+	_spawn_scene("res://Art/Pyrelight.tscn", layout["spawn"] + Vector3(0.0, 2.2, 0.0), Vector3.ZERO, 1.15)
 
 	_add_environment()
 	for piece in layout["pieces"]:
@@ -37,11 +36,12 @@ func build(p_layout: Dictionary) -> void:
 	last_checkpoint = layout["spawn"]
 
 	if layout["centipede"]:
-		_centipede = load("res://scenes/centipede.tscn").instantiate()
-		_centipede.name = "RaceCentipede"
-		add_child(_centipede)
-		_centipede.position = layout["centipede_spawn"]
-		_centipede_last = _centipede.position
+		for spawn in layout["centipede_spawns"]:
+			var centipede: Node3D = load("res://scenes/centipede.tscn").instantiate()
+			centipede.name = "RaceCentipede"
+			add_child(centipede)
+			centipede.position = spawn
+			_centipedes.append(centipede)
 
 func _ready() -> void:
 	var climber := get_node_or_null("Climber")
@@ -52,19 +52,16 @@ func arm_finish() -> void:
 	_finish_armed = true
 
 func _physics_process(delta: float) -> void:
-	if _centipede == null or not is_instance_valid(_centipede) or Game.climber == null:
+	if Game.climber == null:
 		return
-	var moved := _centipede.global_position.distance_to(_centipede_last)
-	_centipede_last = _centipede.global_position
-	if moved < 0.04:
-		_centipede_still += delta
-	else:
-		_centipede_still = 0.0
-	if _centipede_still < 1.2:
-		return
-	_chase_player(delta)
+	for centipede in _centipedes:
+		if centipede == null or not is_instance_valid(centipede):
+			continue
+		if centipede.global_position.distance_to(Game.climber.global_position) > 80.0:
+			continue
+		_chase_player(centipede, delta)
 
-func _chase_player(delta: float) -> void:
+func _chase_player(centipede: Node3D, delta: float) -> void:
 	var player: Vector3 = Game.climber.global_position
 	var radius: float = float(layout["shaft_radius"]) - 4.0
 	var flat := Vector3(player.x, 0.0, player.z)
@@ -76,10 +73,10 @@ func _chase_player(delta: float) -> void:
 	var speed := 7.0
 	if Game.active_balance_settings:
 		speed = float(Game.active_balance_settings.centipede_movement_speed_close)
-	var offset := target - _centipede.global_position
+	var offset := target - centipede.global_position
 	if offset.length() < 0.2:
 		return
-	_centipede.global_position += offset.normalized() * speed * delta
+	centipede.global_position += offset.normalized() * speed * delta
 
 func _add_environment() -> void:
 	var env: Node = load("res://scenes/world_environment.tscn").instantiate()
@@ -151,12 +148,12 @@ func _add_checkpoint_area(stand: Vector3) -> void:
 	area.collision_mask = 4
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 7.0
+	sphere.radius = 3.6
 	shape.shape = sphere
 	area.add_child(shape)
 	area.position = stand
 	area.body_entered.connect(func(body: Node3D):
-		if body == Game.climber:
+		if body == Game.climber and body.global_position.distance_to(stand) < 4.2:
 			last_checkpoint = stand
 			checkpoint_reached.emit(stand)
 	)
@@ -224,10 +221,10 @@ func _lift_clear_of_geometry(climber: Node3D) -> void:
 
 func note_checkpoint(player_position: Vector3) -> void:
 	for point in checkpoints:
-		var reached := player_position.distance_to(point) < 8.0 or player_position.y <= point.y + 2.0
-		if reached and point.y < last_checkpoint.y - 0.5:
-			last_checkpoint = point
-			checkpoint_reached.emit(point)
+		if player_position.distance_to(point) < 4.0 and abs(player_position.y - point.y) < 2.4:
+			if point.y < last_checkpoint.y - 0.5:
+				last_checkpoint = point
+				checkpoint_reached.emit(point)
 
 func _box(pos: Vector3, size: Vector3, rot: Vector3) -> void:
 	var body := StaticBody3D.new()
