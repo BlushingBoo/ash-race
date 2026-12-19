@@ -24,7 +24,7 @@ func build(p_layout: Dictionary) -> void:
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
 	for pickup_position in layout["pickups"]:
-		_spawn_scene("res://Treasure_Pickup.tscn", pickup_position, Vector3.ZERO, 1.0)
+		_spawn_pickup(pickup_position)
 	for stand in layout["checkpoints"]:
 		_add_checkpoint_area(stand)
 	_add_finish()
@@ -117,6 +117,14 @@ func _add_landing(landing: Dictionary) -> void:
 func _spawn_piece(piece: Dictionary) -> void:
 	_spawn_scene(String(piece["path"]), piece["position"], piece["rotation"], float(piece["scale"]))
 
+func _spawn_pickup(pos: Vector3) -> void:
+	var packed: PackedScene = load("res://Treasure_Pickup.tscn")
+	if packed == null:
+		return
+	var pickup: Node3D = packed.instantiate()
+	add_child(pickup)
+	pickup.position = pos
+
 func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale: float) -> void:
 	if not ResourceLoader.exists(path):
 		return
@@ -143,7 +151,7 @@ func _add_checkpoint_area(stand: Vector3) -> void:
 	area.collision_mask = 4
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 3.4
+	sphere.radius = 7.0
 	shape.shape = sphere
 	area.add_child(shape)
 	area.position = stand
@@ -216,8 +224,10 @@ func _lift_clear_of_geometry(climber: Node3D) -> void:
 
 func note_checkpoint(player_position: Vector3) -> void:
 	for point in checkpoints:
-		if player_position.distance_to(point) < 4.5:
+		var reached := player_position.distance_to(point) < 8.0 or player_position.y <= point.y + 2.0
+		if reached and point.y < last_checkpoint.y - 0.5:
 			last_checkpoint = point
+			checkpoint_reached.emit(point)
 
 func _box(pos: Vector3, size: Vector3, rot: Vector3) -> void:
 	var body := StaticBody3D.new()

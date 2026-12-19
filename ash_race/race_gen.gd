@@ -186,78 +186,79 @@ func _add_detail(pieces: Array, rng: RandomNumberGenerator, center: Vector3, yaw
 	)
 
 func _add_cave(pieces: Array, rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float) -> void:
-	var wall_scale := 2.7
+	# Large overlapping rocks form the cavern shell. The thin wall slabs stay outside as a backing.
+	var rock_scale := 5.4
+	var rock_span := 34.0
+	var shell_radius := radius + 8.0
+	var rock_count := int(ceil(TAU * shell_radius / rock_span))
+	var ring_y := top_y
+	var ring := 0
+	while ring_y > bottom_y:
+		var phase := float(ring) * 0.11
+		for s in rock_count:
+			var rock_angle := TAU * float(s) / float(rock_count) + phase
+			pieces.append(_piece(
+				ROCKS[0],
+				Vector3(cos(rock_angle) * shell_radius, ring_y - 8.0, sin(rock_angle) * shell_radius),
+				Vector3(rng.randf_range(-0.25, 0.25), rock_angle, rng.randf_range(-0.2, 0.2)),
+				rock_scale + rng.randf_range(-0.3, 0.4)
+			))
+			if s % 3 == 0:
+				pieces.append(_piece(
+					SPIKE_STONES[(s + ring) % SPIKE_STONES.size()],
+					Vector3(cos(rock_angle) * (radius - 6.0), ring_y - 6.0, sin(rock_angle) * (radius - 6.0)),
+					Vector3(0.4, rock_angle, 0.2),
+					rng.randf_range(0.6, 0.95)
+				))
+			if s % 5 == 0:
+				pieces.append(_piece(
+					ROOTS,
+					Vector3(cos(rock_angle) * (radius - 10.0), ring_y - 2.0, sin(rock_angle) * (radius - 10.0)),
+					Vector3(0.4, rock_angle, 0.15),
+					rng.randf_range(0.32, 0.48)
+				))
+		ring += 1
+		ring_y -= 22.0
+
+	var wall_scale := 2.4
 	var wall_width := WALL_WIDTH * wall_scale
 	var wall_height := WALL_HEIGHT * wall_scale
-	var wall_radius := radius + 14.0
-	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.84)))
-	var ring := 0
-	var ring_y := top_y
-	while ring_y > bottom_y:
-		var phase := float(ring) * 0.17
+	var wall_radius := radius + 28.0
+	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.9)))
+	var wall_y := top_y + 8.0
+	while wall_y > bottom_y - 8.0:
 		for s in segments:
-			var wall_angle := TAU * float(s) / float(segments) + phase
+			var wall_angle := TAU * float(s) / float(segments)
 			pieces.append(_piece(
 				WALL,
-				Vector3(cos(wall_angle) * wall_radius, ring_y - wall_height, sin(wall_angle) * wall_radius),
+				Vector3(cos(wall_angle) * wall_radius, wall_y - wall_height, sin(wall_angle) * wall_radius),
 				Vector3(0.0, wall_angle + PI * 0.5, 0.0),
 				wall_scale
 			))
-			# Rock skin sits inside the slabs so the cave face is broken stone, not one flat wall.
-			if s % 3 == 0:
-				var skin_angle := wall_angle + rng.randf_range(-0.04, 0.04)
-				var skin_radius := radius + rng.randf_range(1.0, 5.0)
-				_add_rock(
-					pieces,
-					Vector3(cos(skin_angle) * skin_radius, ring_y - wall_height * rng.randf_range(0.25, 0.7), sin(skin_angle) * skin_radius),
-					skin_angle,
-					rng.randf_range(1.5, 2.3)
-				)
-				pieces.append(_piece(
-					SPIKE_STONES[(s + ring) % SPIKE_STONES.size()],
-					Vector3(cos(skin_angle) * (skin_radius - 4.0), ring_y - wall_height * 0.5, sin(skin_angle) * (skin_radius - 4.0)),
-					Vector3(rng.randf_range(-0.4, 0.5), skin_angle, rng.randf_range(-0.3, 0.3)),
-					rng.randf_range(0.55, 0.9)
-				))
-				if s % 4 == 0:
-					pieces.append(_piece(
-						ROOTS,
-						Vector3(cos(skin_angle) * (skin_radius - 6.0), ring_y - wall_height * 0.35, sin(skin_angle) * (skin_radius - 6.0)),
-						Vector3(0.5, skin_angle, 0.2),
-						rng.randf_range(0.3, 0.46)
-					))
-				if s % 6 == 0:
-					pieces.append(_piece(
-						ARCHES[(s + ring) % ARCHES.size()],
-						Vector3(cos(skin_angle) * (radius - 8.0), ring_y - wall_height * 0.72, sin(skin_angle) * (radius - 8.0)),
-						Vector3(0.0, skin_angle + PI * 0.5, 0.0),
-						rng.randf_range(1.1, 1.6)
-					))
-		ring += 1
-		ring_y -= wall_height * 0.9
-
-	for ring_i in 4:
-		var roof_radius := radius * (0.42 + 0.14 * ring_i)
-		var roof_count := 8 + ring_i * 3
-		for s in roof_count:
-			var roof_angle := TAU * float(s) / float(roof_count) + float(ring_i) * 0.2
-			pieces.append(_piece(
-				ROCKS[0],
-				Vector3(cos(roof_angle) * roof_radius, top_y - 1.0, sin(roof_angle) * roof_radius),
-				Vector3(PI, roof_angle, 0.0),
-				rng.randf_range(2.4, 3.2)
-			))
+		wall_y -= wall_height * 0.85
 
 	for ring_i in 5:
-		var floor_radius := radius * (0.12 + 0.16 * ring_i)
-		var floor_count := 6 + ring_i * 3
+		var roof_radius := radius * (0.28 + 0.16 * ring_i)
+		var roof_count := 10 + ring_i * 4
+		for s in roof_count:
+			var roof_angle := TAU * float(s) / float(roof_count) + float(ring_i) * 0.15
+			pieces.append(_piece(
+				ROCKS[0],
+				Vector3(cos(roof_angle) * roof_radius, top_y + 2.0, sin(roof_angle) * roof_radius),
+				Vector3(PI, roof_angle, 0.0),
+				rng.randf_range(3.6, 4.6)
+			))
+
+	for ring_i in 6:
+		var floor_radius := radius * (0.08 + 0.15 * ring_i)
+		var floor_count := 8 + ring_i * 4
 		for s in floor_count:
 			var floor_angle := TAU * float(s) / float(floor_count)
 			pieces.append(_piece(
 				ROCKS[0],
 				Vector3(cos(floor_angle) * floor_radius, bottom_y, sin(floor_angle) * floor_radius),
 				Vector3(0.0, floor_angle, 0.0),
-				rng.randf_range(2.6, 3.4)
+				rng.randf_range(3.8, 4.8)
 			))
 
 func _piece(path: String, position: Vector3, rotation: Vector3, scale: float) -> Dictionary:

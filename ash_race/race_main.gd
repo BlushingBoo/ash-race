@@ -103,6 +103,8 @@ func _ensure_menu_button() -> void:
 		return
 	if race_active:
 		_end_race_session()
+	var tab := menu_ui.find_child("DefaultTab", true, false)
+	var host: Node = tab if tab else menu_ui
 	var existing := menu_ui.find_child("AshRaceButton", true, false)
 	if existing is Button:
 		menu_button = existing
@@ -119,13 +121,21 @@ func _ensure_menu_button() -> void:
 			if font_size > 0:
 				menu_button.add_theme_font_size_override("font_size", font_size)
 		menu_button.pressed.connect(_open_lobby_menu)
-		menu_ui.add_child(menu_button)
+		host.add_child(menu_button)
 		_log("Added Ash Race to the main menu")
-	var view := menu_ui.get_viewport().get_visible_rect().size
+	var list := menu_ui.find_child("MainList", true, false)
 	menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 150.0)
 	menu_button.size = Vector2(156, 28)
-	menu_button.visible = not ui.menu_open()
+	if list is Control:
+		var rect: Rect2 = list.get_global_rect()
+		menu_button.global_position = Vector2(rect.position.x + rect.size.x * 0.5 - 78.0, rect.end.y + 10.0)
+	else:
+		var view := menu_ui.get_viewport().get_visible_rect().size
+		menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 150.0)
+	var tab_visible := true
+	if tab is CanvasItem:
+		tab_visible = tab.visible
+	menu_button.visible = tab_visible and not ui.menu_open()
 
 func _ensure_pause_button() -> void:
 	if ui and ui.menu_open():
