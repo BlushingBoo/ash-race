@@ -10,6 +10,7 @@ var world_script
 
 var menu_button: Button
 var pause_button: Button
+var leave_banner: CanvasLayer
 var menu_host: Node
 var hidden_menu_nodes: Array[CanvasItem] = []
 var load_banner: CanvasLayer
@@ -85,6 +86,7 @@ func _process(delta: float) -> void:
 	net.pump()
 	_ensure_menu_button()
 	_ensure_pause_button()
+	_ensure_leave_banner()
 	_watch_race_scene()
 	if ui.menu_open() and not race_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -162,9 +164,31 @@ func _ensure_pause_button() -> void:
 	else:
 		pause_button.pressed.connect(_open_from_pause)
 	box.add_child(pause_button)
+	_ensure_leave_banner()
 	if resume:
 		box.move_child(pause_button, resume.get_index() + 1)
 	_log("Added Ash Race to the pause menu")
+
+func _ensure_leave_banner() -> void:
+	if not race_active:
+		if leave_banner and is_instance_valid(leave_banner):
+			leave_banner.queue_free()
+			leave_banner = null
+		return
+	if leave_banner and is_instance_valid(leave_banner):
+		leave_banner.visible = get_tree().paused
+		return
+	leave_banner = CanvasLayer.new()
+	leave_banner.layer = 40
+	leave_banner.process_mode = Node.PROCESS_MODE_ALWAYS
+	var button := Button.new()
+	button.text = "LEAVE RACE"
+	button.position = Vector2(16, 48)
+	button.size = Vector2(140, 32)
+	button.pressed.connect(_leave)
+	leave_banner.add_child(button)
+	add_child(leave_banner)
+	leave_banner.visible = get_tree().paused
 
 func _find_pause_menu() -> Node:
 	var pause := get_tree().root.find_child("PauseMenuUi", true, false)

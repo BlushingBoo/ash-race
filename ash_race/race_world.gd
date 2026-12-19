@@ -41,6 +41,7 @@ func build(p_layout: Dictionary) -> void:
 			centipede.name = "RaceCentipede"
 			add_child(centipede)
 			centipede.position = spawn
+			centipede.set_meta("race_spawn", spawn)
 			_centipedes.append(centipede)
 
 func _ready() -> void:
@@ -54,12 +55,31 @@ func arm_finish() -> void:
 func _physics_process(delta: float) -> void:
 	if Game.climber == null:
 		return
+	_pin_centipedes()
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
-		if centipede.global_position.distance_to(Game.climber.global_position) > 80.0:
+		if centipede.global_position.distance_to(Game.climber.global_position) > 70.0:
 			continue
 		_chase_player(centipede, delta)
+
+func _pin_centipedes() -> void:
+	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
+	for centipede in _centipedes:
+		if centipede == null or not is_instance_valid(centipede):
+			continue
+		var home: Vector3 = centipede.get_meta("race_spawn", centipede.global_position)
+		var near_start := centipede.global_position.distance_to(spawn) < 90.0
+		var wandered := centipede.global_position.distance_to(home) > 42.0
+		if near_start or wandered:
+			centipede.global_position = home
+	if Game.centipedes == null:
+		return
+	for registered in Game.centipedes:
+		if registered == null or not is_instance_valid(registered):
+			continue
+		if registered.global_position.distance_to(spawn) < 90.0 and _centipedes.size() > 0:
+			registered.global_position = _centipedes[0].get_meta("race_spawn", _centipedes[0].global_position)
 
 func _chase_player(centipede: Node3D, delta: float) -> void:
 	var player: Vector3 = Game.climber.global_position
