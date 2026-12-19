@@ -82,9 +82,8 @@ func _process(delta: float) -> void:
 	_ensure_menu_button()
 	_ensure_pause_button()
 	_watch_race_scene()
-	if (ui.visible and not race_active) or local_finished:
-		Game.request_pause_next_frame()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if ui.menu_open():
+		_release_menu_input()
 	if not race_active:
 		return
 	_update_race(delta)
@@ -157,8 +156,33 @@ func _show_banner(message: String) -> void:
 	)
 
 func _open_lobby_menu() -> void:
+	_close_pause_menu()
 	ui.set_difficulty(race_difficulty)
 	_refresh_lobby_ui()
+	_release_menu_input()
+
+func _release_menu_input() -> void:
+	_close_pause_menu()
+	Game.request_pause_next_frame()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _close_pause_menu() -> void:
+	var climber = Game.climber
+	if climber == null or not is_instance_valid(climber) or climber.hud == null:
+		return
+	if climber.hud.pause_menu and is_instance_valid(climber.hud.pause_menu):
+		climber.hud.pause_menu.queue_free()
+		climber.hud.pause_menu = null
+
+func _input(event: InputEvent) -> void:
+	if not mod_ready or ui == null or not ui.menu_open():
+		return
+	if event.is_action_pressed("ioa_escape"):
+		get_viewport().set_input_as_handled()
+		if local_finished or race_active:
+			_leave()
+		else:
+			ui.hide_all()
 
 func _refresh_lobby_ui() -> void:
 	if race_active:
@@ -305,8 +329,7 @@ func _update_race(delta: float) -> void:
 	_sync_and_draw_ghosts(delta, climber)
 	if local_finished:
 		_refresh_results()
-		Game.request_pause_next_frame()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_release_menu_input()
 		return
 	ui.show_hud(_hud_text(""))
 
