@@ -33,7 +33,7 @@ func _ready() -> void:
 	add_child(hud_root)
 
 	hud = Label.new()
-	hud.position = Vector2(8, 8)
+	hud.position = Vector2(10, 44)
 	hud.add_theme_font_size_override("font_size", 12)
 	hud.add_theme_color_override("font_color", Color(0.95, 0.86, 0.7))
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
