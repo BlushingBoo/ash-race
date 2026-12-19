@@ -114,7 +114,7 @@ func _theme_at(depth_now: float, theme_span: float, theme_shift: int) -> String:
 	return THEMES[index % THEMES.size()]
 
 func _cave_radius(angle: float, y: float, radius: float) -> float:
-	return radius + sin(angle * 2.0 + y * 0.01) * 7.0 + cos(angle * 3.0 - y * 0.007) * 4.0
+	return radius + sin(angle * 3.0 + y * 0.004) * 2.5
 
 func _point(angle: float, reach: float, y: float) -> Vector3:
 	return Vector3(cos(angle) * reach, y, sin(angle) * reach)
@@ -195,26 +195,27 @@ func _add_visible_shell(pieces: Array, rng: RandomNumberGenerator, radius: float
 	while y > bottom_y:
 		var sample_r := _cave_radius(0.0, y, radius)
 		var segments := int(ceil(TAU * sample_r / (rock_span * 0.72)))
-		var phase := float(ring) * 0.19
+		var phase := float(ring) * 0.5 * TAU / float(segments)
 		for s in segments:
 			var angle := TAU * float(s) / float(segments) + phase
-			var wall_r := _cave_radius(angle, y, radius) + rng.randf_range(2.0, 8.0)
+			var wall_r := _cave_radius(angle, y, radius) + 4.0
 			var rock: String = "res://Art/Rock_02.glb" if (s + ring) % 3 != 0 else MASSES[(s + ring) % MASSES.size()]
-			var scale := rng.randf_range(1.55, 2.05) * (wall_scale / 1.72)
+			var scale := 1.85 * (wall_scale / 1.72)
 			if rock != "res://Art/Rock_02.glb":
-				scale = rng.randf_range(1.35, 1.8) * (wall_scale / 1.72)
+				scale = 1.55 * (wall_scale / 1.72)
+			# Long rock faces follow the circle. A radial yaw turns the ring into spokes.
 			pieces.append(_piece(
 				rock,
 				_point(angle, wall_r, y - rock_rise * 0.35),
-				Vector3(rng.randf_range(-0.35, 0.28), angle + rng.randf_range(-0.7, 0.7), rng.randf_range(-0.22, 0.22)),
+				Vector3(0.0, angle + PI * 0.5, 0.0),
 				scale
 			))
 			if s % 3 == 0:
 				pieces.append(_piece(
-					ROCKS[s % ROCKS.size()],
-					_point(angle + 0.08, wall_r - rng.randf_range(6.0, 12.0), y - rng.randf_range(2.0, rock_rise * 0.5)),
-					Vector3(rng.randf_range(-0.4, 0.3), angle + rng.randf_range(-0.8, 0.8), rng.randf_range(-0.25, 0.25)),
-					rng.randf_range(1.8, 3.1)
+					ROCKS[0],
+					_point(angle, wall_r - 8.0, y - rock_rise * 0.2),
+					Vector3(0.0, angle + PI * 0.5, 0.0),
+					2.2
 				))
 		ring += 1
 		y -= rock_rise * 0.7
