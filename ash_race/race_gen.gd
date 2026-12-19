@@ -51,7 +51,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var route_radius := 16.0
 
 	# Open start pad. Spawn sits in clear air above the stone, not inside it.
-	_add_landing(pieces, Vector3.ZERO, 0.0, 1.15)
+	_add_landing(pieces, Vector3.ZERO, 0.0, 1.8)
 	pieces.append(_piece(LIGHT, Vector3(5.5, 3.4, 0.0), Vector3.ZERO, 1.0))
 	_add_rock(pieces, Vector3(7.5, -1.2, 4.0), 0.4, 0.85)
 	_add_rock(pieces, Vector3(-6.5, -1.4, -5.0), 1.1, 0.7)
@@ -186,11 +186,11 @@ func _add_detail(pieces: Array, rng: RandomNumberGenerator, center: Vector3, yaw
 	)
 
 func _add_cave(pieces: Array, rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float) -> void:
-	var wall_scale := 2.15
+	var wall_scale := 2.7
 	var wall_width := WALL_WIDTH * wall_scale
 	var wall_height := WALL_HEIGHT * wall_scale
 	var wall_radius := radius + 14.0
-	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.72)))
+	var segments := int(ceil(TAU * wall_radius / (wall_width * 0.84)))
 	var ring := 0
 	var ring_y := top_y
 	while ring_y > bottom_y:
@@ -204,37 +204,37 @@ func _add_cave(pieces: Array, rng: RandomNumberGenerator, radius: float, top_y: 
 				wall_scale
 			))
 			# Rock skin sits inside the slabs so the cave face is broken stone, not one flat wall.
-			var skin_angle := wall_angle + rng.randf_range(-0.04, 0.04)
-			var skin_radius := radius + rng.randf_range(1.0, 5.0)
-			_add_rock(
-				pieces,
-				Vector3(cos(skin_angle) * skin_radius, ring_y - wall_height * rng.randf_range(0.25, 0.7), sin(skin_angle) * skin_radius),
-				skin_angle,
-				rng.randf_range(1.5, 2.3)
-			)
-			if s % 2 == 0:
+			if s % 3 == 0:
+				var skin_angle := wall_angle + rng.randf_range(-0.04, 0.04)
+				var skin_radius := radius + rng.randf_range(1.0, 5.0)
+				_add_rock(
+					pieces,
+					Vector3(cos(skin_angle) * skin_radius, ring_y - wall_height * rng.randf_range(0.25, 0.7), sin(skin_angle) * skin_radius),
+					skin_angle,
+					rng.randf_range(1.5, 2.3)
+				)
 				pieces.append(_piece(
 					SPIKE_STONES[(s + ring) % SPIKE_STONES.size()],
 					Vector3(cos(skin_angle) * (skin_radius - 4.0), ring_y - wall_height * 0.5, sin(skin_angle) * (skin_radius - 4.0)),
 					Vector3(rng.randf_range(-0.4, 0.5), skin_angle, rng.randf_range(-0.3, 0.3)),
 					rng.randf_range(0.55, 0.9)
 				))
-			if s % 4 == 0:
-				pieces.append(_piece(
-					ROOTS,
-					Vector3(cos(skin_angle) * (skin_radius - 6.0), ring_y - wall_height * 0.35, sin(skin_angle) * (skin_radius - 6.0)),
-					Vector3(0.5, skin_angle, 0.2),
-					rng.randf_range(0.3, 0.46)
-				))
-			if s % 5 == 0:
-				pieces.append(_piece(
-					ARCHES[(s + ring) % ARCHES.size()],
-					Vector3(cos(skin_angle) * (radius - 8.0), ring_y - wall_height * 0.72, sin(skin_angle) * (radius - 8.0)),
-					Vector3(0.0, skin_angle + PI * 0.5, 0.0),
-					rng.randf_range(1.1, 1.6)
-				))
+				if s % 4 == 0:
+					pieces.append(_piece(
+						ROOTS,
+						Vector3(cos(skin_angle) * (skin_radius - 6.0), ring_y - wall_height * 0.35, sin(skin_angle) * (skin_radius - 6.0)),
+						Vector3(0.5, skin_angle, 0.2),
+						rng.randf_range(0.3, 0.46)
+					))
+				if s % 6 == 0:
+					pieces.append(_piece(
+						ARCHES[(s + ring) % ARCHES.size()],
+						Vector3(cos(skin_angle) * (radius - 8.0), ring_y - wall_height * 0.72, sin(skin_angle) * (radius - 8.0)),
+						Vector3(0.0, skin_angle + PI * 0.5, 0.0),
+						rng.randf_range(1.1, 1.6)
+					))
 		ring += 1
-		ring_y -= wall_height * 0.78
+		ring_y -= wall_height * 0.9
 
 	for ring_i in 4:
 		var roof_radius := radius * (0.42 + 0.14 * ring_i)

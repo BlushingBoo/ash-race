@@ -35,7 +35,6 @@ func build(p_layout: Dictionary) -> void:
 	add_child(climber)
 	climber.position = layout["spawn"]
 	last_checkpoint = layout["spawn"]
-	call_deferred("_lift_clear_of_geometry", climber)
 
 	if layout["centipede"]:
 		_centipede = load("res://scenes/centipede.tscn").instantiate()
@@ -43,6 +42,11 @@ func build(p_layout: Dictionary) -> void:
 		add_child(_centipede)
 		_centipede.position = layout["centipede_spawn"]
 		_centipede_last = _centipede.position
+
+func _ready() -> void:
+	var climber := get_node_or_null("Climber")
+	if climber:
+		_lift_clear_of_geometry(climber)
 
 func arm_finish() -> void:
 	_finish_armed = true
@@ -185,11 +189,15 @@ func _add_catch_floor() -> void:
 func _lift_clear_of_geometry(climber: Node3D) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
+	if not is_inside_tree():
+		return
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	if not is_instance_valid(climber):
+	if not is_instance_valid(climber) or not is_inside_tree():
 		return
 	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.32
 	shape.height = 1.5
@@ -198,7 +206,8 @@ func _lift_clear_of_geometry(climber: Node3D) -> void:
 		query.shape = shape
 		query.transform = Transform3D(Basis.IDENTITY, climber.global_position + Vector3(0.0, 0.78, 0.0))
 		query.collision_mask = 1
-		query.exclude = [climber.get_rid()]
+		if climber is CollisionObject3D:
+			query.exclude = [climber.get_rid()]
 		if space.intersect_shape(query, 1).is_empty():
 			last_checkpoint = climber.global_position
 			return

@@ -367,7 +367,7 @@ func _update_race(delta: float) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
 	climber.prevent_player_death = true
-	if climber.health <= 0.0:
+	if climber.health <= 0.0 or climber.lethalDamageHandled:
 		_respawn()
 		return
 	if respawning:
