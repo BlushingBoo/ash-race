@@ -82,7 +82,7 @@ func _process(delta: float) -> void:
 	_ensure_menu_button()
 	_ensure_pause_button()
 	_watch_race_scene()
-	if ui.visible and not race_active:
+	if (ui.visible and not race_active) or local_finished:
 		Game.request_pause_next_frame()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not race_active:
@@ -257,6 +257,7 @@ func _begin_local_race(seed_value: int, difficulty: int) -> void:
 	world.build(layout)
 	world.finished.connect(_on_local_finish)
 	world.fell_out.connect(_respawn)
+	world.checkpoint_reached.connect(_on_checkpoint)
 	get_tree().change_scene_to_node(world)
 	ui.hide_all()
 	_log("Race start seed %d difficulty %s" % [seed_value, gen.difficulty_name(difficulty)])
@@ -302,9 +303,12 @@ func _update_race(delta: float) -> void:
 		world.note_checkpoint(climber.global_position)
 
 	_sync_and_draw_ghosts(delta, climber)
-	ui.show_hud(_hud_text(""))
 	if local_finished:
 		_refresh_results()
+		Game.request_pause_next_frame()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	ui.show_hud(_hud_text(""))
 
 func _hud_text(prefix: String) -> String:
 	var climber = Game.climber
@@ -379,6 +383,11 @@ func _clear_ghosts() -> void:
 		_drop_ghost(int(peer_id))
 	ghosts.clear()
 
+func _on_checkpoint(_stand: Vector3) -> void:
+	var messages := get_node_or_null("/root/OnscreenMessage")
+	if messages:
+		messages.display("Checkpoint")
+
 func _on_local_finish() -> void:
 	if local_finished or countdown > 0.0:
 		return
@@ -410,7 +419,7 @@ func _respawn() -> void:
 	climber.health = climber.healthMax
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
-	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 1.4, 0.0)
+	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 1.6, 0.0)
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)
