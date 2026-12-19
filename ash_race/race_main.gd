@@ -9,11 +9,10 @@ var ui
 var world_script
 
 var menu_button: Button
-var pause_button: Button
-var leave_banner: CanvasLayer
 var menu_host: Node
 var hidden_menu_nodes: Array[CanvasItem] = []
 var load_banner: CanvasLayer
+var _fallback_ember_sfx: AudioStreamPlayer
 var leaving := false
 var mod_ready := false
 var race_active := false
@@ -56,7 +55,7 @@ func _ready() -> void:
 	net.peer_left.connect(_drop_ghost)
 	mod_ready = true
 	_log("Ash Race loaded for Idols of Ash %s" % ProjectSettings.get_setting("application/config/version"))
-	_show_banner("Ash Race loaded. Open it from the pause menu or the main menu.")
+	_show_banner("Ash Race loaded. Open it from the main menu.")
 	call_deferred("_bind_steam_when_ready")
 
 func _connect_ui() -> void:
@@ -86,7 +85,6 @@ func _process(delta: float) -> void:
 		return
 	net.pump()
 	_ensure_menu_button()
-	_ensure_pause_button()
 	_watch_race_scene()
 	if ui.menu_open() and not race_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -139,54 +137,6 @@ func _ensure_menu_button() -> void:
 	if list is CanvasItem:
 		list_visible = list.visible
 	menu_button.visible = list_visible and not ui.menu_open()
-
-func _ensure_pause_button() -> void:
-	if ui and ui.menu_open():
-		return
-	var resume := get_tree().root.find_child("Resume", true, false)
-	if resume == null or resume.get_parent() == null:
-		pause_button = null
-		return
-	var box := resume.get_parent()
-	var existing := box.find_child("AshRacePauseButton", false, false)
-	if race_active:
-		if existing:
-			existing.queue_free()
-		pause_button = null
-		if leave_banner and is_instance_valid(leave_banner):
-			leave_banner.queue_free()
-			leave_banner = null
-		return
-	if existing is Button:
-		pause_button = existing
-		pause_button.text = "ASH RACE"
-		return
-	pause_button = Button.new()
-	pause_button.name = "AshRacePauseButton"
-	pause_button.text = "ASH RACE"
-	if resume is Button:
-		pause_button.theme = resume.theme
-		pause_button.add_theme_font_size_override("font_size", 20)
-	pause_button.pressed.connect(_open_from_pause)
-	box.add_child(pause_button)
-	if resume:
-		box.move_child(pause_button, resume.get_index() + 1)
-	_log("Added Ash Race to the pause menu")
-
-func _find_pause_menu() -> Node:
-	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
-	if pause:
-		return pause
-	var resume := get_tree().root.find_child("Resume", true, false)
-	if resume and resume.get_parent() and resume.get_parent().get_parent():
-		return resume.get_parent().get_parent()
-	return null
-
-func _open_from_pause() -> void:
-	var pause := _find_pause_menu()
-	if pause == null:
-		return
-	_open_lobby_menu(pause)
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
@@ -385,11 +335,6 @@ func _update_race(delta: float) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
 	climber.prevent_player_death = true
-	if climber.health <= 0.0 or climber.lethalDamageHandled:
-		_respawn()
-		return
-	if respawning:
-		return
 	var world = get_tree().current_scene
 	if world == null or world.name != "AshRaceWorld":
 		return
@@ -402,20 +347,28 @@ func _update_race(delta: float) -> void:
 			world.arm_finish()
 		return
 
-	if not local_finished:
-		race_time += delta
-	if respawning:
-		return
-	if climber.health <= 0.0 or climber.lethalDamageHandled:
-		_respawn()
-	if world and world.has_method("note_checkpoint"):
-		world.note_checkpoint(climber.global_position)
-
-	_sync_and_draw_ghosts(delta, climber)
+	# Check finish BEFORE checking lethal damage so clipping the finish zone wins immediately even if the player dies on landing!
+	if not local_finished and world.has_method("check_finish") and world.check_finish(climber.global_position):
+		_on_local_finish()
 	if local_finished:
+		_sync_and_draw_ghosts(delta, climber)
 		_refresh_results()
 		_release_menu_input()
 		return
+
+	if respawning:
+		return
+	if climber.health <= 0.0 or climber.lethalDamageHandled:
+		if world.has_method("update_checkpoints"):
+			world.update_checkpoints(0.0, climber)
+		_respawn()
+		return
+
+	race_time += delta
+	if world.has_method("update_checkpoints"):
+		world.update_checkpoints(delta, climber)
+
+	_sync_and_draw_ghosts(delta, climber)
 	ui.show_hud(_hud_text(""))
 
 func _hud_text(prefix: String) -> String:
@@ -491,6 +444,21 @@ func _clear_ghosts() -> void:
 		_drop_ghost(int(peer_id))
 	ghosts.clear()
 
+func _play_ember_pickup_sound() -> void:
+	if Game:
+		var pickup_sfx := Game.find_child("HealingPickup", true, false)
+		if pickup_sfx is AudioStreamPlayer:
+			pickup_sfx.play()
+			return
+	var sfx_path := "res://sfx/soundsnap/285967-Healing-Spell-Revive-02-16-441.wav"
+	if not ResourceLoader.exists(sfx_path):
+		return
+	if _fallback_ember_sfx == null or not is_instance_valid(_fallback_ember_sfx):
+		_fallback_ember_sfx = AudioStreamPlayer.new()
+		_fallback_ember_sfx.stream = load(sfx_path)
+		add_child(_fallback_ember_sfx)
+	_fallback_ember_sfx.play()
+
 func _on_checkpoint(_stand: Vector3) -> void:
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
@@ -498,15 +466,20 @@ func _on_checkpoint(_stand: Vector3) -> void:
 			climber.heal(climber.healthMax)
 		climber.health = climber.healthMax
 		climber.lethalDamageHandled = false
-	var messages := get_node_or_null("/root/OnscreenMessage")
-	if messages and messages.has_method("display"):
-		messages.display("These ashes will remember you")
+	_play_ember_pickup_sound()
+	if ui and ui.has_method("show_checkpoint_message"):
+		ui.show_checkpoint_message("These ashes will remember you")
 
 func _on_local_finish() -> void:
 	if local_finished or countdown > 0.0:
 		return
 	local_finished = true
 	local_finish_time = race_time
+	var climber = Game.climber
+	if climber and is_instance_valid(climber):
+		climber.health = maxf(float(climber.health), 1.0)
+		climber.lethalDamageHandled = false
+	_play_ember_pickup_sound()
 	if practice_run or not net.connected:
 		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time}]
 	else:
@@ -590,12 +563,6 @@ func _finish_leave() -> void:
 	_end_race_session()
 	net.leave()
 	ui.hide_all()
-	if leave_banner and is_instance_valid(leave_banner):
-		leave_banner.queue_free()
-		leave_banner = null
-	if pause_button and is_instance_valid(pause_button):
-		pause_button.queue_free()
-		pause_button = null
 	if Game:
 		Game.active_run = false
 		Game.in_main_menu = true

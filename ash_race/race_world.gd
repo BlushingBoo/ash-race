@@ -8,12 +8,14 @@ const KILN_SCENE := "res://Art/Ancient_Kiln.glb"
 const PYRELIGHT_SCENE := "res://Art/Pyrelight.tscn"
 const ALTAR_SCENE := "res://Art/Stone_03.glb"
 const DECK_SCENE := "res://Art/BlockoutMeshes/Structure_03_L.glb"
+const CHECKPOINT_DWELL_SECONDS := 0.5
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
 var _checkpoint_entries: Array[Dictionary] = []
 var _checkpoint_groups: Array[Node3D] = []
 var _triggered_checkpoints: Dictionary = {}
+var _checkpoint_dwell: Dictionary = {}
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
@@ -27,6 +29,7 @@ func build(p_layout: Dictionary) -> void:
 	_checkpoint_entries.clear()
 	_checkpoint_groups.clear()
 	_triggered_checkpoints.clear()
+	_checkpoint_dwell.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
 
@@ -344,21 +347,6 @@ func _spawn_checkpoint_group(idx: int, entry: Dictionary) -> void:
 			group
 		)
 
-	var area := Area3D.new()
-	area.collision_layer = 0
-	area.collision_mask = 4
-	var shape := CollisionShape3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = 6.5
-	shape.shape = sphere
-	area.add_child(shape)
-	area.position = Vector3(0.0, 1.8, 0.0)
-	area.body_entered.connect(func(body: Node3D):
-		if body == Game.climber:
-			_trigger_checkpoint(idx)
-	)
-	group.add_child(area)
-
 	# Campaign-matched kiln glow lighting the kiln base and surrounding cyan flowers.
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(0.20, 0.65, 0.56)
@@ -521,26 +509,145 @@ func _trigger_checkpoint(idx: int) -> void:
 	checkpoint_reached.emit(stand)
 
 func _add_finish() -> void:
+	var finish_pos: Vector3 = layout["finish_position"]
+	var finish_r: float = float(layout.get("finish_radius", 18.0))
+
+	var finish_root := Node3D.new()
+	finish_root.name = "FinishGoal"
+	finish_root.position = finish_pos
+	add_child(finish_root)
+
+	# Central grand finish kiln seated on a wide circular stone altar.
+	_spawn_scene(ALTAR_SCENE, Vector3(0.0, -0.65, 0.0), Vector3.ZERO, Vector3(2.8, 1.15, 2.8), finish_root)
+	_spawn_scene(KILN_SCENE, Vector3(0.0, 0.05, 0.0), Vector3.ZERO, Vector3(1.65, 1.45, 1.65), finish_root)
+
+	# Glowing flower carpet circling the finish altar (0 physics bodies).
+	for fl in layout.get("finish_flowers", []):
+		_spawn_scene(
+			String(fl["path"]),
+			fl["offset"],
+			Vector3(0.0, float(fl["yaw"]), 0.0),
+			Vector3.ONE * float(fl["scale"]),
+			finish_root
+		)
+
+	# Towering rich ember-gold vertical light shaft (normal alpha blend so PSX dithering keeps warm amber color!).
+	var outer_beam := MeshInstance3D.new()
+	var outer_cyl := CylinderMesh.new()
+	outer_cyl.top_radius = 0.85
+	outer_cyl.bottom_radius = 2.0
+	outer_cyl.height = 140.0
+	outer_cyl.radial_segments = 16
+	outer_cyl.rings = 1
+	outer_beam.mesh = outer_cyl
+	outer_beam.position = Vector3(0.0, 74.0, 0.0)
+	outer_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	outer_mat.albedo_color = Color(0.88, 0.36, 0.05, 0.32)
+	outer_beam.material_override = outer_mat
+	finish_root.add_child(outer_beam)
+
+	var inner_beam := MeshInstance3D.new()
+	var inner_cyl := CylinderMesh.new()
+	inner_cyl.top_radius = 0.32
+	inner_cyl.bottom_radius = 0.68
+	inner_cyl.height = 140.0
+	inner_cyl.radial_segments = 12
+	inner_cyl.rings = 1
+	inner_beam.mesh = inner_cyl
+	inner_beam.position = Vector3(0.0, 74.0, 0.0)
+	inner_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var inner_mat := StandardMaterial3D.new()
+	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	inner_mat.albedo_color = Color(0.98, 0.62, 0.14, 0.65)
+	inner_beam.material_override = inner_mat
+	finish_root.add_child(inner_beam)
+
+	# Glowing ember-amber floor ring outlining the exact circular finish trigger boundary.
+	var ring_mesh := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = finish_r - 0.42
+	torus.outer_radius = finish_r + 0.42
+	torus.rings = 44
+	torus.ring_segments = 10
+	ring_mesh.mesh = torus
+	ring_mesh.position = Vector3(0.0, 0.25, 0.0)
+	ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.albedo_color = Color(0.95, 0.50, 0.09, 0.82)
+	ring_mesh.material_override = ring_mat
+	finish_root.add_child(ring_mesh)
+
+	# 6 perimeter mini-kiln braziers ringing the finish circle + high arena torchlights illuminating surrounding monuments!
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		var marker_pos := Vector3(cos(a) * finish_r, 0.0, sin(a) * finish_r)
+		_spawn_scene(KILN_SCENE, marker_pos, Vector3(0.0, -a, 0.0), Vector3(0.58, 0.55, 0.58), finish_root)
+		var mlight := OmniLight3D.new()
+		mlight.light_color = Color(1.0, 0.56, 0.16)
+		mlight.light_energy = 4.2
+		mlight.omni_range = 28.0
+		mlight.position = marker_pos + Vector3(0.0, 3.2, 0.0)
+		finish_root.add_child(mlight)
+
+	for i in 4:
+		var a := TAU * float(i) / 4.0 + PI * 0.25
+		var hall_light := OmniLight3D.new()
+		hall_light.light_color = Color(0.95, 0.46, 0.14)
+		hall_light.light_energy = 5.5
+		hall_light.omni_range = 64.0
+		hall_light.position = Vector3(cos(a) * 42.0, 18.0, sin(a) * 42.0)
+		finish_root.add_child(hall_light)
+
+	# Bright warm central amber illumination + overhead pool lighting the entire circular finish dais.
+	var beacon := OmniLight3D.new()
+	beacon.light_color = Color(1.0, 0.60, 0.20)
+	beacon.light_energy = 6.5
+	beacon.omni_range = 92.0
+	beacon.position = Vector3(0.0, 11.0, 0.0)
+	finish_root.add_child(beacon)
+
+	var pool := SpotLight3D.new()
+	pool.light_color = Color(1.0, 0.72, 0.34)
+	pool.light_energy = 26.0
+	pool.spot_range = 44.0
+	pool.spot_angle = 68.0
+	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	pool.position = Vector3(0.0, 24.0, 0.0)
+	finish_root.add_child(pool)
+
+	# Instant finish trigger volume matching the golden boundary ring (triggers even on lethal landing!).
 	var area := Area3D.new()
 	area.collision_layer = 0
 	area.collision_mask = 4
 	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(28.0, 8.0, 28.0)
-	shape.shape = box
+	var cyl := CylinderShape3D.new()
+	cyl.radius = finish_r
+	cyl.height = 16.0
+	shape.shape = cyl
 	area.add_child(shape)
-	area.position = layout["finish_position"]
+	area.position = Vector3(0.0, 6.0, 0.0)
 	area.body_entered.connect(func(body: Node3D):
 		if _finish_armed and body == Game.climber:
 			finished.emit()
 	)
-	add_child(area)
-	var beacon := OmniLight3D.new()
-	beacon.light_color = Color(1.0, 0.62, 0.28)
-	beacon.light_energy = 2.8
-	beacon.omni_range = 48.0
-	beacon.position = layout["finish_position"] + Vector3(0.0, 4.0, 0.0)
-	add_child(beacon)
+	finish_root.add_child(area)
+
+func check_finish(player_position: Vector3) -> bool:
+	if not _finish_armed:
+		return false
+	var finish_pos: Vector3 = layout["finish_position"]
+	var finish_r: float = float(layout.get("finish_radius", 18.0))
+	var horiz_dist := Vector2(player_position.x - finish_pos.x, player_position.z - finish_pos.z).length()
+	var dy := player_position.y - finish_pos.y
+	return horiz_dist <= finish_r and dy >= -6.0 and dy <= 14.0
 
 func _add_catch_floor() -> void:
 	var kill := Area3D.new()
@@ -581,13 +688,29 @@ func safe_stand_position(pos: Vector3, climber: Node3D = null) -> Vector3:
 		test.y += 0.45
 	return test
 
-func note_checkpoint(player_position: Vector3) -> void:
+func update_checkpoints(delta: float, climber: Node3D) -> void:
+	if climber == null or not is_instance_valid(climber):
+		_checkpoint_dwell.clear()
+		return
+	var alive: bool = float(climber.health) > 0.0 and not bool(climber.lethalDamageHandled)
+	if not alive:
+		_checkpoint_dwell.clear()
+		return
+	var player_position := climber.global_position
 	for idx in _checkpoint_entries.size():
 		if _triggered_checkpoints.has(idx):
+			_checkpoint_dwell.erase(idx)
 			continue
 		var kiln_pos: Vector3 = _checkpoint_entries[idx]["kiln"]
-		if player_position.distance_to(kiln_pos + Vector3(0.0, 1.5, 0.0)) < 6.5 and absf(player_position.y - kiln_pos.y) < 4.5:
-			_trigger_checkpoint(idx)
+		var inside := player_position.distance_to(kiln_pos + Vector3(0.0, 1.5, 0.0)) < 6.5 and absf(player_position.y - kiln_pos.y) < 4.5
+		if inside:
+			var dwell: float = float(_checkpoint_dwell.get(idx, 0.0)) + delta
+			_checkpoint_dwell[idx] = dwell
+			if dwell >= CHECKPOINT_DWELL_SECONDS:
+				_checkpoint_dwell.erase(idx)
+				_trigger_checkpoint(idx)
+		else:
+			_checkpoint_dwell.erase(idx)
 
 func _box(pos: Vector3, size: Vector3, rot: Vector3) -> void:
 	var body := StaticBody3D.new()

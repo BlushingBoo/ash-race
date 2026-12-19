@@ -24,7 +24,7 @@ The generated shaft is built by the mod. It is separate from the authored campai
 1. Start Idols of Ash once, then quit, so the game creates its user folder.
 2. Copy `install.bat`, `override.cfg`, and the `ash_race` folder into the game folder, next to `idols_of_ash.exe`. The `ash_race` folder has to be there when the installer runs. It contains five scripts: `race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, and `race_ui.gd`. `install.bat` and `override.cfg` alone are not enough.
 3. Run `install.bat`. It copies the scripts into the Idols of Ash user folder. The Steam folder itself only needs `override.cfg` after that.
-4. Start the game. A short **Ash Race loaded** line should appear. Open **ASH RACE** from the main menu or the pause menu.
+4. Start the game. A short **Ash Race loaded** line should appear. Open **ASH RACE** from the main menu.
 
 The installer copies the scripts to:
 
@@ -40,7 +40,7 @@ To remove the mod, delete `override.cfg`. You can also delete the `ash_race` use
 
 Ash Race is available as soon as the mod loads. It is not unlocked by finishing the campaign, and it does not use cloud saves. The game keeps campaign progress in local files under the Idols of Ash user folder.
 
-If the mod loaded, a short **Ash Race loaded** line appears at the top left. During a campaign run, press Escape and choose **ASH RACE**. On the main menu, the same entry sits under **START**. During a race, pause and choose **BACK TO MAIN MENU**. Ash Race stays on the menu afterward.
+If the mod loaded, a short **Ash Race loaded** line appears at the top left. Open **ASH RACE** from the main menu. During a race, pause and choose **BACK TO MAIN MENU**. Ash Race stays on the menu afterward.
 
 **Practice:** open Ash Race, choose **Change difficulty** until the difficulty you want is shown, then **Practice this difficulty**.
 

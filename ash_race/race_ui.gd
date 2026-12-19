@@ -14,6 +14,9 @@ signal back_requested
 
 var hud_root: Control
 var hud: Label
+var checkpoint_toast: Label
+var _toast_timer := 0.0
+var _toast_duration := 4.0
 var menu_panel: PanelContainer
 var lobby_box: VBoxContainer
 var results_box: VBoxContainer
@@ -39,6 +42,16 @@ func _ready() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.visible = false
 	hud_root.add_child(hud)
+
+	checkpoint_toast = Label.new()
+	checkpoint_toast.position = Vector2(10, 90)
+	if ResourceLoader.exists("res://Fonts/Beholden/Beholden-Bold.ttf"):
+		checkpoint_toast.add_theme_font_override("font", load("res://Fonts/Beholden/Beholden-Bold.ttf"))
+	checkpoint_toast.add_theme_font_size_override("font_size", 13)
+	checkpoint_toast.add_theme_color_override("font_color", Color(0.90, 0.98, 0.96, 1.0))
+	checkpoint_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	checkpoint_toast.visible = false
+	hud_root.add_child(checkpoint_toast)
 
 	menu_panel = PanelContainer.new()
 	menu_panel.visible = false
@@ -123,9 +136,34 @@ func show_results(text: String) -> void:
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func _process(delta: float) -> void:
+	if _toast_timer <= 0.0:
+		return
+	_toast_timer -= delta
+	if _toast_timer <= 0.0:
+		_toast_timer = 0.0
+		checkpoint_toast.visible = false
+		return
+	var elapsed := _toast_duration - _toast_timer
+	var alpha := 1.0
+	if elapsed < 0.25:
+		alpha = clampf(elapsed / 0.25, 0.0, 1.0)
+	elif _toast_timer < 0.9:
+		alpha = clampf(_toast_timer / 0.9, 0.0, 1.0)
+	checkpoint_toast.modulate = Color(1.0, 1.0, 1.0, alpha)
+
+func show_checkpoint_message(text: String) -> void:
+	visible = true
+	checkpoint_toast.text = text
+	checkpoint_toast.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	checkpoint_toast.visible = true
+	_toast_timer = _toast_duration
+
 func hide_all() -> void:
 	menu_panel.visible = false
 	hud.visible = false
+	checkpoint_toast.visible = false
+	_toast_timer = 0.0
 	visible = false
 
 func menu_open() -> bool:

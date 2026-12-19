@@ -81,6 +81,13 @@ const BIOME_SPECS := {
 	"sunken_warren": {"bay_mul": 0.76, "wall_ribs": 5, "dress": 5, "chaos": 0.10, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "vaults_vs_chimney"},
 }
 
+const FINISH_ARENAS := [
+	"sunken_rotunda",
+	"colossus_ring",
+	"twin_bridge_crucible",
+	"root_shrine",
+]
+
 const DIFFICULTIES := {
 	0: {"name": "Cinder", "depth": 5200.0, "bay": 66.0, "radius": 158.0, "heals_every": 90.0, "centipede": false, "fog": 0.0015},
 	1: {"name": "Ash", "depth": 2500.0, "bay": 56.0, "radius": 146.0, "heals_every": 75.0, "centipede": true, "fog": 0.0017},
@@ -101,7 +108,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var base_bay: float = spec["bay"]
 	var top_y := 64.0
 	var finish_y := -depth - 20.0
-	var bottom_y := finish_y - 44.0
+	var bottom_y := finish_y - 8.0
 
 	var shell := _build_shell(rng, radius, top_y, bottom_y)
 	var pieces: Array = []
@@ -130,7 +137,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var last_heal_depth := 0.0
 	var next_centipede_depth := 500.0
 
-	while y > -depth:
+	while y > -depth + 55.0:
 		var depth_now := -y
 		var zone_idx := int(floor(depth_now / biome_span))
 		var biome := biome_order[zone_idx % biome_order.size()]
@@ -193,9 +200,10 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		y -= step
 		bay += 1
 
-	var finish := _add_finish_sanctuary(pieces, shell, rng, angle, finish_y)
+	var finish_data := _add_finish_sanctuary(pieces, shell, rng, angle, finish_y, bottom_y)
+	var finish: Vector3 = finish_data["center"]
 	var finish_spots: Array[Vector3] = []
-	_daisy_chain_biome(pieces, shell, rng, "sanctum_cloister", cur_axis, last_stand, finish, last_angle, angle, bay, finish_spots)
+	_daisy_chain_biome(pieces, shell, rng, "sanctum_cloister", cur_axis, last_stand, finish + Vector3(cos(angle) * 58.0, 22.0, sin(angle) * 58.0), last_angle, angle, bay, finish_spots)
 
 	return {
 		"seed": seed_value,
@@ -206,7 +214,10 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		"top_y": top_y,
 		"bottom_y": bottom_y,
 		"finish_y": finish_y,
-		"finish_position": finish + Vector3(0.0, 2.4, 0.0),
+		"finish_position": finish,
+		"finish_radius": float(finish_data["radius"]),
+		"finish_arena": String(finish_data["arena"]),
+		"finish_flowers": finish_data["flowers"],
 		"fog": spec["fog"],
 		"centipede": spec["centipede"],
 		"centipede_spawns": centipede_spawns,
@@ -420,14 +431,13 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 			pieces.append(_piece_v(ROCKS[1], Vector3(cos(ra) * roof_r, top_y - 2.0, sin(ra) * roof_r), Vector3(PI, -ra, 0.0), Vector3(3.4, 2.0, 3.4)))
 
 	pieces.append(_piece_v(TALL_CUBE, Vector3(0.0, bottom_y - 16.0, 0.0), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3)))
-	for floor_i in 2:
-		var floor_r := base_r * (0.22 + 0.38 * float(floor_i))
-		var floor_count := 6 + floor_i * 3
-		for s in floor_count:
-			var fa := TAU * float(s) / float(floor_count)
-			pieces.append(_piece(ROCKS[1], Vector3(cos(fa) * floor_r, bottom_y + 2.0, sin(fa) * floor_r), Vector3(0.0, -fa, 0.0), 3.2))
+	# Keep perimeter rubble hugging the outer cavern wall so the central finish arena stays wide open and readable.
+	var rim_r := base_r * 0.84
+	for s in 8:
+		var fa := TAU * float(s) / 8.0 + 0.2
+		pieces.append(_piece(ROCKS[1], Vector3(cos(fa) * rim_r, bottom_y + 1.5, sin(fa) * rim_r), Vector3(0.0, -fa, 0.0), 3.0))
 
-# --- Guaranteed-clear Spawn Overlook & Finish Sanctuary (no Pyrelight at either!) ---
+# --- Guaranteed-clear Spawn Overlook & Varied Central Finish Arenas (no blue Pyrelight at either!) ---
 
 func _add_spawn_terrace(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, y: float) -> Vector3:
 	var wall_out := _wall_point(shell, angle, y, -16.0)
@@ -441,13 +451,83 @@ func _add_spawn_terrace(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 	_add_cliff_formation(pieces, shell, rng, angle - 0.85, y - 18.0, 1.3, "sanctum_cloister")
 	return stand
 
-func _add_finish_sanctuary(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, y: float) -> Vector3:
-	var deck_pt := _wall_abutment(pieces, shell, rng, angle, y - 1.4, 44.0, 1.35, true)
-	var stand := deck_pt + Vector3(0.0, 1.4, 0.0)
-	_monumental_plaza(pieces, rng, stand + Vector3(0.0, -0.2, 0.0), _yaw_radial(angle), 2.6, 1, true)
-	pieces.append(_piece(CHAMBER, stand + Vector3(0.0, -3.5, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), 0.72))
-	pieces.append(_piece(KILN, stand + Vector3(5.0, 0.1, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), 1.25))
-	return stand
+func _add_finish_sanctuary(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, finish_y: float, bottom_y: float) -> Dictionary:
+	var arena: String = FINISH_ARENAS[rng.randi_range(0, FINISH_ARENAS.size() - 1)]
+	var center := Vector3(0.0, finish_y, 0.0)
+	var finish_radius := 18.0
+
+	# Central raised circular finish dais seated cleanly onto the cavern floor (top flush at finish_y).
+	pieces.append(_piece_v(TALL_CUBE, Vector3(0.0, bottom_y - 0.2, 0.0), Vector3(0.0, angle, 0.0), Vector3(34.0, (finish_y - bottom_y) * 0.5 + 0.1, 34.0)))
+	pieces.append(_piece_v(DECK, Vector3(0.0, finish_y - 3.6, 0.0), Vector3(0.0, angle, 0.0), Vector3(3.15, 13.0, 3.15)))
+
+	match arena:
+		"sunken_rotunda":
+			# Stepped circular amphitheater with 4 cardinal arched triumphal causeways marching in from the walls
+			# and a Chamber_Entrance temple crowning the far rim, leaving a wide open central courtyard.
+			pieces.append(_piece_v(DECK, Vector3(0.0, bottom_y - 0.5, 0.0), Vector3(0.0, angle + 0.4, 0.0), Vector3(6.2, 15.0, 6.2)))
+			for i in 4:
+				var a := fposmod(angle + float(i) * (PI * 0.5), TAU)
+				var wall_pt := _wall_point(shell, a, finish_y + 18.0, -10.0)
+				var rim_pt := Vector3(cos(a) * 34.0, finish_y - 0.5, sin(a) * 34.0)
+				_viaduct_span(pieces, rng, wall_pt, rim_pt, 16.0, 6.2, true, 0.0)
+				pieces.append(_piece_v(ARCHES[2], Vector3(cos(a) * 34.0, finish_y - 0.2, sin(a) * 34.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(5.2, 5.2, 4.4)))
+			var temple_a := fposmod(angle + PI, TAU)
+			pieces.append(_piece_v(CHAMBER, Vector3(cos(temple_a) * 48.0, finish_y - 5.5, sin(temple_a) * 48.0), Vector3(0.0, _yaw_radial(temple_a), 0.0), Vector3(1.6, 1.6, 1.6)))
+		"colossus_ring":
+			# Wide open ash basin ringed by 6 towering monolith Towers & slanted cathedral ribs pointing straight
+			# into the central golden beacon, giving massive sightlines from high up the shaft.
+			for i in 6:
+				var a := fposmod(angle + float(i) * (TAU / 6.0), TAU)
+				var pillar_pos := Vector3(cos(a) * 48.0, bottom_y - 2.0, sin(a) * 48.0)
+				pieces.append(_piece_v(TOWER, pillar_pos, Vector3(0.0, _yaw_radial(a), 0.0), Vector3(3.0, 2.35, 3.0)))
+				_box_between(pieces, _wall_point(shell, a, finish_y + 28.0, -8.0), Vector3(cos(a) * 48.0, finish_y + 38.0, sin(a) * 48.0), 13.0, 8.0)
+				pieces.append(_piece_v(RAMPS[2], Vector3(cos(a) * 31.0, bottom_y + 1.0, sin(a) * 31.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(6.2, 4.4, 6.2)))
+		"twin_bridge_crucible":
+			# Raised central crucible island surrounded by a deep floor moat, with 4 plunging HalfPipe chutes &
+			# sweeping wall ramps aimed directly into the golden landing circle for high-speed drops.
+			for i in 4:
+				var a := fposmod(angle + float(i) * (PI * 0.5), TAU)
+				var wall_hi := _wall_point(shell, a, finish_y + 42.0, -8.0)
+				var rim_pt := Vector3(cos(a) * 24.0, finish_y + 1.0, sin(a) * 24.0)
+				if i % 2 == 0:
+					_pipe_between(pieces, wall_hi, rim_pt, 4.2)
+				else:
+					_viaduct_span(pieces, rng, _wall_point(shell, a, finish_y + 22.0, -8.0), rim_pt + Vector3(0.0, -1.0, 0.0), 14.0, 5.4, false, 0.0)
+				var diag := fposmod(a + PI * 0.25, TAU)
+				pieces.append(_piece_v(RAMPS[1], Vector3(cos(diag) * 28.0, bottom_y + 0.5, sin(diag) * 28.0), Vector3(0.0, _yaw_radial(diag + PI), 0.0), Vector3(6.0, 4.8, 6.0)))
+				pieces.append(_piece_v(TOWER, Vector3(cos(diag) * 56.0, bottom_y - 2.0, sin(diag) * 56.0), Vector3(0.0, _yaw_radial(diag), 0.0), Vector3(2.8, 1.9, 2.8)))
+		_:
+			# root_shrine: central stone sanctuary framed by 6 colossal Roots cathedral columns & radial ramps
+			# leaving a wide open skylight straight above the golden finish altar.
+			for i in 6:
+				var a := fposmod(angle + float(i) * (TAU / 6.0), TAU)
+				pieces.append(_piece_v(ROOTS, Vector3(cos(a) * 74.0, bottom_y + 16.0, sin(a) * 74.0), Vector3(-0.14, _yaw_radial(a), 0.0), Vector3(3.8, 4.4, 3.6)))
+				if i % 2 == 0:
+					pieces.append(_piece_v(RAMPS[0], Vector3(cos(a) * 30.0, bottom_y + 0.8, sin(a) * 30.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(5.8, 4.6, 5.8)))
+				else:
+					pieces.append(_piece_v(BROKEN_KILN, Vector3(cos(a) * 34.0, bottom_y + 0.2, sin(a) * 34.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(1.8, 1.8, 1.8)))
+			_viaduct_span(pieces, rng, _wall_point(shell, angle, finish_y + 24.0, -8.0), Vector3(cos(angle) * 28.0, finish_y, sin(angle) * 28.0), 16.0, 5.8, true, 0.0)
+
+	# Glowing flower carpet circling the central golden finish altar (0 physics bodies).
+	var flowers: Array = []
+	for i in 22:
+		var fa := TAU * float(i) / 22.0 + rng.randf_range(-0.14, 0.14)
+		var fr := rng.randf_range(4.2, 15.8)
+		var use_l := (i % 2 == 0)
+		var pool: Array = KILN_PLANTS_L if use_l else KILN_PLANTS_S
+		flowers.append({
+			"path": pool[rng.randi_range(0, pool.size() - 1)],
+			"offset": Vector3(cos(fa) * fr, 0.02, sin(fa) * fr),
+			"yaw": rng.randf_range(0.0, TAU),
+			"scale": rng.randf_range(1.25, 2.05),
+		})
+
+	return {
+		"center": center,
+		"radius": finish_radius,
+		"arena": arena,
+		"flowers": flowers,
+	}
 
 # --- Monumental building blocks ---
 
