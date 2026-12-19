@@ -98,57 +98,77 @@ func _ensure_menu_button() -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
-	var list := scene.find_child("MainList", true, false)
-	if list == null:
+	var menu_ui := scene.find_child("MainMenuUI", true, false)
+	if menu_ui == null:
 		return
 	if race_active:
 		_end_race_session()
-	if ui.menu_open():
-		return
-	var existing := list.find_child("AshRaceButton", false, false)
+	var existing := menu_ui.find_child("AshRaceButton", true, false)
 	if existing is Button:
 		menu_button = existing
-		menu_button.visible = true
-		return
-	menu_button = Button.new()
-	menu_button.name = "AshRaceButton"
-	menu_button.text = "ASH RACE"
-	var begin := list.find_child("Begin", false, false)
-	if begin is Button:
-		menu_button.theme = begin.theme
-		menu_button.size_flags_horizontal = begin.size_flags_horizontal
-	menu_button.pressed.connect(_open_lobby_menu)
-	list.add_child(menu_button)
-	var begin_index := begin.get_index() if begin else list.get_child_count() - 1
-	list.move_child(menu_button, mini(begin_index + 1, list.get_child_count() - 1))
-	_log("Added Ash Race to the main menu")
+	else:
+		menu_button = Button.new()
+		menu_button.name = "AshRaceButton"
+		menu_button.text = "ASH RACE"
+		menu_button.focus_mode = Control.FOCUS_ALL
+		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
+		var begin := menu_ui.find_child("Begin", true, false)
+		if begin is Button:
+			menu_button.theme = begin.theme
+			var font_size: int = begin.get_theme_font_size("font_size")
+			if font_size > 0:
+				menu_button.add_theme_font_size_override("font_size", font_size)
+		menu_button.pressed.connect(_open_lobby_menu)
+		menu_ui.add_child(menu_button)
+		_log("Added Ash Race to the main menu")
+	var view := menu_ui.get_viewport().get_visible_rect().size
+	menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 150.0)
+	menu_button.size = Vector2(156, 28)
+	menu_button.visible = not ui.menu_open()
 
 func _ensure_pause_button() -> void:
 	if ui and ui.menu_open():
 		return
-	if pause_button and is_instance_valid(pause_button):
-		return
-	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
+	var pause := _find_pause_menu()
 	if pause == null:
+		pause_button = null
 		return
 	var box := pause.find_child("VBoxContainer", true, false)
 	if box == null:
 		return
+	var existing := box.find_child("AshRacePauseButton", false, false)
+	if existing is Button:
+		pause_button = existing
+		pause_button.text = "LEAVE RACE" if race_active else "ASH RACE"
+		return
 	pause_button = Button.new()
-	pause_button.text = "ASH RACE"
+	pause_button.name = "AshRacePauseButton"
+	pause_button.text = "LEAVE RACE" if race_active else "ASH RACE"
 	var resume := box.find_child("Resume", false, false)
 	if resume is Button:
 		pause_button.theme = resume.theme
-	pause_button.pressed.connect(_open_from_pause)
-	box.add_child(pause_button)
+		pause_button.add_theme_font_size_override("font_size", 20)
 	if race_active:
-		pause_button.text = "LEAVE RACE"
-		pause_button.pressed.disconnect(_open_from_pause)
 		pause_button.pressed.connect(_leave)
+	else:
+		pause_button.pressed.connect(_open_from_pause)
+	box.add_child(pause_button)
+	if resume:
+		box.move_child(pause_button, resume.get_index() + 1)
 	_log("Added Ash Race to the pause menu")
 
-func _open_from_pause() -> void:
+func _find_pause_menu() -> Node:
 	var pause := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause:
+		return pause
+	var resume := get_tree().root.find_child("Resume", true, false)
+	if resume and resume.get_parent() and resume.get_parent().get_parent():
+		return resume.get_parent().get_parent()
+	return null
+
+func _open_from_pause() -> void:
+	var pause := _find_pause_menu()
 	if pause == null:
 		return
 	_open_lobby_menu(pause)
@@ -497,7 +517,7 @@ func _respawn() -> void:
 	climber.health = climber.healthMax
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
-	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 6.5, 0.0)
+	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)
@@ -517,7 +537,7 @@ func _watch_race_scene() -> void:
 	if not race_scene_seen:
 		return
 	var path := String(scene.scene_file_path)
-	if path == "res://scenes/MainMenu.tscn":
+	if scene.name == "MainMenu" or path.ends_with("MainMenu.tscn") or scene.find_child("MainMenuUI", true, false):
 		_end_race_session()
 		return
 	_begin_local_race(race_seed, race_difficulty)

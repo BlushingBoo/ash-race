@@ -6,7 +6,7 @@ signal checkpoint_reached(stand: Vector3)
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
-var last_checkpoint: Vector3 = Vector3(0.0, 6.5, 0.0)
+var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipede: Node3D
 var _centipede_last: Vector3 = Vector3.ZERO
@@ -34,6 +34,8 @@ func build(p_layout: Dictionary) -> void:
 	climber.name = "Climber"
 	add_child(climber)
 	climber.position = layout["spawn"]
+	last_checkpoint = layout["spawn"]
+	call_deferred("_lift_clear_of_geometry", climber)
 
 	if layout["centipede"]:
 		_centipede = load("res://scenes/centipede.tscn").instantiate()
@@ -179,6 +181,29 @@ func _add_catch_floor() -> void:
 			fell_out.emit()
 	)
 	add_child(kill)
+
+func _lift_clear_of_geometry(climber: Node3D) -> void:
+	if climber == null or not is_instance_valid(climber):
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not is_instance_valid(climber):
+		return
+	var space := get_world_3d().direct_space_state
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.32
+	shape.height = 1.5
+	for i in 16:
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape
+		query.transform = Transform3D(Basis.IDENTITY, climber.global_position + Vector3(0.0, 0.78, 0.0))
+		query.collision_mask = 1
+		query.exclude = [climber.get_rid()]
+		if space.intersect_shape(query, 1).is_empty():
+			last_checkpoint = climber.global_position
+			return
+		climber.global_position.y += 0.35
+	last_checkpoint = climber.global_position
 
 func note_checkpoint(player_position: Vector3) -> void:
 	for point in checkpoints:
