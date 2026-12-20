@@ -239,7 +239,7 @@ func _ready() -> void:
 	progress_graph.anchor_right = 1.0
 	progress_graph.anchor_top = 0.21
 	progress_graph.anchor_bottom = 0.79
-	progress_graph.offset_left = -28
+	progress_graph.offset_left = -30
 	progress_graph.offset_top = 0
 	progress_graph.offset_right = -6
 	progress_graph.offset_bottom = 0
@@ -414,13 +414,13 @@ func set_spectator_hint(show: bool, text: String = "") -> void:
 	if show:
 		spectator_hint_label.text = text
 
-func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_depths: Array = [], entries: Array = [], is_team_mode: bool = false) -> void:
+func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_depths: Array = [], entries: Array = [], is_team_mode: bool = false, local_cp_depth: float = -1.0) -> void:
 	if progress_graph == null:
 		return
 	progress_graph.visible = show
 	if not show:
 		return
-	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode)
+	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode, local_cp_depth)
 
 func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "") -> void:
 	scorecard_panel.visible = show
@@ -616,17 +616,20 @@ class ColorDotControl extends Control:
 
 class ProgressGraphControl extends Control:
 	const TEAM_RING_COLORS := [Color(1.0, 0.56, 0.34, 0.95), Color(0.55, 0.80, 1.0, 0.95)]
+	const CHECKPOINT_ARROW_COLOR := Color(0.45, 0.92, 0.88, 0.96)
 
 	var _total_depth: float = 2500.0
 	var _checkpoint_depths: Array = []
 	var _entries: Array = []
 	var _team_mode: bool = false
+	var _local_cp_depth: float = -1.0
 
-	func update_data(total_depth: float, checkpoint_depths: Array, entries: Array, is_team_mode: bool) -> void:
+	func update_data(total_depth: float, checkpoint_depths: Array, entries: Array, is_team_mode: bool, local_cp_depth: float = -1.0) -> void:
 		_total_depth = maxf(1.0, total_depth)
 		_checkpoint_depths = checkpoint_depths
 		_entries = entries
 		_team_mode = is_team_mode
+		_local_cp_depth = local_cp_depth
 		queue_redraw()
 
 	func _draw() -> void:
@@ -635,7 +638,7 @@ class ProgressGraphControl extends Control:
 		if w <= 6.0 or h <= 20.0:
 			return
 
-		var track_x := w * 0.5 - 1.0
+		var track_x := w * 0.5
 		var track_top := 6.0
 		var track_bottom := h - 6.0
 		var track_h := maxf(16.0, track_bottom - track_top)
@@ -661,6 +664,21 @@ class ProgressGraphControl extends Control:
 		# Compact top start cap and gold bottom finish cap.
 		draw_line(Vector2(track_x - 4.0, track_top), Vector2(track_x + 4.0, track_top), Color(0.76, 0.72, 0.66, 0.80), 1.5, true)
 		draw_line(Vector2(track_x - 5.0, track_bottom), Vector2(track_x + 5.0, track_bottom), Color(0.98, 0.78, 0.34, 0.95), 2.0, true)
+
+		# Local player's active respawn checkpoint indicator (checkpoint-colored arrow on left side).
+		if _local_cp_depth >= 0.0:
+			var lcp_ratio := clampf(_local_cp_depth / _total_depth, 0.0, 1.0)
+			var lcp_y := track_top + lcp_ratio * track_h
+			draw_line(Vector2(track_x - 4.0, lcp_y), Vector2(track_x + 4.0, lcp_y), CHECKPOINT_ARROW_COLOR, 1.6, true)
+			var cp_tip := Vector2(track_x - 5.5, lcp_y)
+			draw_polygon(
+				PackedVector2Array([cp_tip + Vector2(1.0, 0.0), cp_tip + Vector2(-4.5, -3.5), cp_tip + Vector2(-4.5, 3.5)]),
+				PackedColorArray([Color(0.02, 0.04, 0.04, 0.85)])
+			)
+			draw_polygon(
+				PackedVector2Array([cp_tip, cp_tip + Vector2(-3.5, -2.5), cp_tip + Vector2(-3.5, 2.5)]),
+				PackedColorArray([CHECKPOINT_ARROW_COLOR])
+			)
 
 		if _entries.is_empty():
 			return
@@ -691,7 +709,14 @@ class ProgressGraphControl extends Control:
 				if pass_local:
 					draw_arc(center, radius + 1.0, 0.0, TAU, 16, Color(1.0, 0.96, 0.80, 0.95), 1.2, true)
 					var tip := Vector2(track_x + 5.5, center.y)
-					draw_polygon(PackedVector2Array([tip, tip + Vector2(3.5, -2.5), tip + Vector2(3.5, 2.5)]), PackedColorArray([Color(1.0, 0.95, 0.72, 0.95)]))
+					draw_polygon(
+						PackedVector2Array([tip + Vector2(-1.0, 0.0), tip + Vector2(4.5, -3.5), tip + Vector2(4.5, 3.5)]),
+						PackedColorArray([Color(0.02, 0.02, 0.02, 0.85)])
+					)
+					draw_polygon(
+						PackedVector2Array([tip, tip + Vector2(3.5, -2.5), tip + Vector2(3.5, 2.5)]),
+						PackedColorArray([Color(1.0, 0.95, 0.72, 0.95)])
+					)
 				elif is_fin:
 					draw_arc(center, radius + 0.9, 0.0, TAU, 16, Color(0.98, 0.84, 0.36, 0.95), 1.1, true)
 				elif _team_mode:

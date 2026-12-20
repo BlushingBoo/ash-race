@@ -1125,7 +1125,12 @@ func _update_progress_graph(delta: float, world: Node) -> void:
 			"conceded": is_conceded,
 			"forfeited": bool(r["forfeited"]),
 		})
-	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode)
+	var active_cp_depth := -1.0
+	if local_role == "climber" and not spectating and not local_forfeited:
+		active_cp_depth = local_checkpoint_depth
+		if _is_team_rush():
+			active_cp_depth = maxf(active_cp_depth, float(net.team_checkpoints.get(local_team % 2, {}).get("depth", 0.0)))
+	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode, active_cp_depth)
 
 func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 	if practice_run or not net.connected:
