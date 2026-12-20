@@ -1,6 +1,7 @@
 extends Node
 
 signal lobby_updated
+signal invite_joining
 signal race_started(seed_value: int, difficulty: int, team_mode: bool, lives_limit: int)
 signal standings_updated
 signal player_finished(peer_id: int, player_name: String, place: int, finish_time: float, team: int)
@@ -12,6 +13,7 @@ const DEFAULT_PORT := 24567
 const MAX_PLAYERS := 12
 
 var steam: Object = null
+var steam_available := false
 var using_steam := false
 var lobby_id: int = 0
 var lobby_code: String = ""
@@ -46,19 +48,92 @@ func _ready() -> void:
 
 func bind_steam(steam_api: Object) -> void:
 	steam = steam_api
-	using_steam = steam != null
-	if not using_steam:
+	steam_available = steam != null
+	using_steam = steam_available
+	if not steam_available:
 		return
-	if not steam.lobby_created.is_connected(_on_lobby_created):
+	if steam.has_signal("lobby_created") and not steam.lobby_created.is_connected(_on_lobby_created):
 		steam.lobby_created.connect(_on_lobby_created)
-	if not steam.lobby_joined.is_connected(_on_lobby_joined):
+	if steam.has_signal("lobby_joined") and not steam.lobby_joined.is_connected(_on_lobby_joined):
 		steam.lobby_joined.connect(_on_lobby_joined)
-	if not steam.lobby_match_list.is_connected(_on_lobby_match_list):
+	if steam.has_signal("lobby_match_list") and not steam.lobby_match_list.is_connected(_on_lobby_match_list):
 		steam.lobby_match_list.connect(_on_lobby_match_list)
+	if steam.has_signal("join_requested") and not steam.join_requested.is_connected(_on_join_requested):
+		steam.join_requested.connect(_on_join_requested)
+	_check_cmdline_lobby_invite()
 
 func pump() -> void:
-	if using_steam and steam and steam.has_method("run_callbacks"):
+	if steam_available and steam and steam.has_method("run_callbacks"):
 		steam.run_callbacks()
+
+func _check_cmdline_lobby_invite() -> void:
+	var args: PackedStringArray = OS.get_cmdline_args()
+	for i in range(args.size() - 1):
+		if args[i] == "+connect_lobby":
+			var target_id := int(args[i + 1])
+			if target_id > 0:
+				call_deferred("join_steam_lobby_id", target_id)
+			return
+
+func _update_steam_rich_presence(active: bool) -> void:
+	if not steam_available or steam == null:
+		return
+	if active and lobby_id != 0:
+		if steam.has_method("setLobbyJoinable"):
+			steam.setLobbyJoinable(lobby_id, true)
+		if steam.has_method("setRichPresence"):
+			steam.setRichPresence("connect", "+connect_lobby %d" % lobby_id)
+			steam.setRichPresence("status", "Ash Race Lobby (%s)" % (lobby_code if lobby_code != "" else "Steam"))
+	else:
+		if steam.has_method("clearRichPresence"):
+			steam.clearRichPresence()
+
+func open_steam_invite_dialog() -> void:
+	if not steam_available or steam == null or lobby_id == 0:
+		net_error.emit("Open or join a Steam lobby first to invite friends.")
+		return
+	if steam.has_method("activateGameOverlayInviteDialog"):
+		steam.activateGameOverlayInviteDialog(lobby_id)
+	else:
+		net_error.emit("Steam invite overlay is unavailable. Share lobby code %s instead." % lobby_code)
+
+func _reset_lobby_state() -> void:
+	players.clear()
+	player_meta.clear()
+	remote_states.clear()
+	standings.clear()
+	forfeited.clear()
+	conceded.clear()
+	_announced_finishers.clear()
+	_announced_conceders.clear()
+
+func join_steam_lobby_id(target_lobby_id: int) -> void:
+	if not steam_available or steam == null:
+		net_error.emit("Steam is not available to join that invite.")
+		return
+	if target_lobby_id <= 0:
+		return
+	if target_lobby_id == lobby_id and connected:
+		invite_joining.emit()
+		lobby_updated.emit()
+		return
+	if lobby_id != 0 and lobby_id != target_lobby_id:
+		steam.leaveLobby(lobby_id)
+	lobby_id = 0
+	_close_peer()
+	_reset_lobby_state()
+	using_steam = true
+	is_host = false
+	connected = false
+	_searching = false
+	lobby_code = ""
+	status = "Joining Steam invite..."
+	invite_joining.emit()
+	steam.joinLobby(target_lobby_id)
+	lobby_updated.emit()
+
+func _on_join_requested(target_lobby_id: int, _friend_steam_id: int) -> void:
+	join_steam_lobby_id(target_lobby_id)
 
 func set_local_profile(role: String, team: int) -> void:
 	local_role = "spectator" if role == "spectator" else "climber"
@@ -74,9 +149,16 @@ func set_local_profile(role: String, team: int) -> void:
 	lobby_updated.emit()
 
 func host_steam_lobby(code: String, p_seed: int, p_difficulty: int, p_team_mode: bool = false, p_lives: int = 0) -> void:
-	if not using_steam:
+	if not steam_available:
 		net_error.emit("Steam is not available. Host a direct lobby instead.")
 		return
+	if lobby_id != 0:
+		steam.leaveLobby(lobby_id)
+		lobby_id = 0
+	_close_peer()
+	_reset_lobby_state()
+	using_steam = true
+	connected = false
 	lobby_code = code
 	seed_value = p_seed
 	difficulty = p_difficulty
@@ -88,9 +170,16 @@ func host_steam_lobby(code: String, p_seed: int, p_difficulty: int, p_team_mode:
 	lobby_updated.emit()
 
 func join_steam_lobby(code: String) -> void:
-	if not using_steam:
+	if not steam_available:
 		net_error.emit("Steam is not available. Join with the host IP instead.")
 		return
+	if lobby_id != 0:
+		steam.leaveLobby(lobby_id)
+		lobby_id = 0
+	_close_peer()
+	_reset_lobby_state()
+	using_steam = true
+	connected = false
 	_pending_code = code.to_upper()
 	_searching = true
 	is_host = false
@@ -100,7 +189,12 @@ func join_steam_lobby(code: String) -> void:
 	lobby_updated.emit()
 
 func host_direct(port: int = DEFAULT_PORT) -> void:
+	if lobby_id != 0 and steam:
+		steam.leaveLobby(lobby_id)
+		lobby_id = 0
+	_update_steam_rich_presence(false)
 	_close_peer()
+	_reset_lobby_state()
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
@@ -116,7 +210,12 @@ func host_direct(port: int = DEFAULT_PORT) -> void:
 	lobby_updated.emit()
 
 func join_direct(address: String, port: int = DEFAULT_PORT) -> void:
+	if lobby_id != 0 and steam:
+		steam.leaveLobby(lobby_id)
+		lobby_id = 0
+	_update_steam_rich_presence(false)
 	_close_peer()
+	_reset_lobby_state()
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, port)
 	if err != OK:
@@ -132,15 +231,10 @@ func leave() -> void:
 	if lobby_id != 0 and steam:
 		steam.leaveLobby(lobby_id)
 	lobby_id = 0
+	lobby_code = ""
+	_update_steam_rich_presence(false)
 	_close_peer()
-	players.clear()
-	player_meta.clear()
-	remote_states.clear()
-	standings.clear()
-	forfeited.clear()
-	conceded.clear()
-	_announced_finishers.clear()
-	_announced_conceders.clear()
+	_reset_lobby_state()
 	connected = false
 	is_host = false
 	status = "Offline"
@@ -247,6 +341,7 @@ func _on_lobby_created(result: int, new_lobby_id: int) -> void:
 	steam.setLobbyData(lobby_id, "team_mode", "1" if team_mode else "0")
 	steam.setLobbyData(lobby_id, "lives", str(lives_limit))
 	steam.setLobbyData(lobby_id, "name", "Ash Race")
+	_update_steam_rich_presence(true)
 	var peer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.create_host(0)
 	if err != OK:
@@ -263,20 +358,27 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 		net_error.emit("Could not join that Steam lobby.")
 		return
 	lobby_id = joined_id
+	using_steam = true
 	lobby_code = String(steam.getLobbyData(lobby_id, "ash_code"))
-	seed_value = int(steam.getLobbyData(lobby_id, "seed"))
-	difficulty = int(steam.getLobbyData(lobby_id, "difficulty"))
+	var lobby_seed := int(steam.getLobbyData(lobby_id, "seed"))
+	if lobby_seed > 0:
+		seed_value = lobby_seed
+	var lobby_diff_str := String(steam.getLobbyData(lobby_id, "difficulty"))
+	if lobby_diff_str != "":
+		difficulty = int(lobby_diff_str)
 	team_mode = String(steam.getLobbyData(lobby_id, "team_mode")) == "1"
 	lives_limit = clampi(int(steam.getLobbyData(lobby_id, "lives")), 0, 99)
+	_update_steam_rich_presence(true)
 	if steam.getLobbyOwner(lobby_id) == steam.getSteamID():
 		return
+	is_host = false
 	var peer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.create_client(steam.getLobbyOwner(lobby_id), 0)
 	if err != OK:
 		net_error.emit("Joined the lobby, but could not connect to the host.")
 		return
 	multiplayer.multiplayer_peer = peer
-	status = "Joining %s" % lobby_code
+	status = "Joining %s" % (lobby_code if lobby_code != "" else "Steam lobby")
 	lobby_updated.emit()
 
 func _on_lobby_match_list(lobbies: Array) -> void:

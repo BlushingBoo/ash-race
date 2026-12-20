@@ -49,6 +49,8 @@ var spectate_yaw := 0.0
 var spectate_pitch := -0.35
 var _last_heal_msg_seen := false
 var _surrender_button: Button = null
+var _return_lobby_button: Button = null
+var _reopen_lobby_on_menu := false
 
 var ghosts: Dictionary = {}
 var log_lines: PackedStringArray = []
@@ -72,6 +74,7 @@ func _ready() -> void:
 	add_child(ui)
 	_connect_ui()
 	net.lobby_updated.connect(_refresh_lobby_ui)
+	net.invite_joining.connect(_on_invite_joining)
 	net.race_started.connect(_on_race_started)
 	net.standings_updated.connect(_refresh_results)
 	net.player_finished.connect(_on_player_finished_announce)
@@ -96,7 +99,10 @@ func _connect_ui() -> void:
 	ui.toggle_role.connect(_toggle_role)
 	ui.toggle_team.connect(_toggle_team)
 	ui.start_race.connect(_start_lobby_race)
+	ui.invite_steam_friends.connect(_invite_steam_friends)
+	ui.disconnect_lobby.connect(_disconnect_lobby_in_menu)
 	ui.leave_lobby.connect(_leave)
+	ui.return_to_lobby.connect(_return_to_lobby)
 	ui.spectate_requested.connect(_on_results_spectate)
 	ui.close_results.connect(_close_results)
 	ui.back_requested.connect(_close_submenu)
@@ -177,6 +183,11 @@ func _ensure_menu_button() -> void:
 	var list_visible := false
 	if list is CanvasItem:
 		list_visible = list.visible
+	if _reopen_lobby_on_menu and not ui.menu_open():
+		_reopen_lobby_on_menu = false
+		_open_lobby_menu(menu_ui)
+		menu_button.visible = false
+		return
 	menu_button.visible = list_visible and not ui.menu_open()
 
 func _show_banner(message: String) -> void:
@@ -259,7 +270,9 @@ func _refresh_lobby_ui() -> void:
 	var active_teams: bool = race_team_mode if not net.connected else bool(net.team_mode)
 	var active_lives: int = race_lives if not net.connected else int(net.lives_limit)
 	var can_edit: bool = (not net.connected) or bool(net.is_host)
-	ui.update_lobby_controls(active_teams, local_role, local_team, active_lives, can_edit)
+	var can_invite_steam: bool = bool(net.steam_available) and int(net.lobby_id) != 0
+	var is_in_lobby: bool = bool(net.connected) or int(net.lobby_id) != 0
+	ui.update_lobby_controls(active_teams, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby)
 	var lines: PackedStringArray = []
 	var lives_str := "Unlimited" if active_lives <= 0 else str(active_lives)
 	lines.append("Difficulty: %s  |  Mode: %s  |  Lives: %s" % [gen.difficulty_name(active_diff), "Teams" if active_teams else "Free-For-All", lives_str])
@@ -397,6 +410,10 @@ func _on_race_started(seed_value: int, difficulty: int, is_team_mode: bool, live
 	_begin_local_race(seed_value, difficulty, is_team_mode, lives_limit)
 
 func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = false, lives_limit: int = 0) -> void:
+	get_tree().paused = false
+	leaving = false
+	_reopen_lobby_on_menu = false
+	respawning = false
 	race_seed = seed_value
 	race_difficulty = difficulty
 	race_team_mode = is_team_mode
@@ -1003,9 +1020,31 @@ func _ensure_pause_surrender_button() -> void:
 	if pause_ui == null or not is_instance_valid(pause_ui):
 		return
 	var can_surrender := race_active and local_role == "climber" and not spectating and not local_finished and not local_forfeited and not local_conceded
+	var can_return_lobby := race_active and not practice_run and bool(net.connected)
 	var vbox := pause_ui.find_child("VBoxContainer", true, false)
 	if vbox == null:
 		return
+	var resume := vbox.find_child("Resume", true, false)
+
+	var existing_ret := vbox.find_child("AshRaceReturnLobbyButton", true, false)
+	if existing_ret is Button and is_instance_valid(existing_ret):
+		_return_lobby_button = existing_ret
+		_return_lobby_button.visible = can_return_lobby
+	elif can_return_lobby:
+		var rbtn := Button.new()
+		rbtn.name = "AshRaceReturnLobbyButton"
+		rbtn.text = "RETURN TO LOBBY"
+		if resume is Button:
+			rbtn.theme = resume.theme
+			var rfsize: int = resume.get_theme_font_size("font_size")
+			if rfsize > 0:
+				rbtn.add_theme_font_size_override("font_size", rfsize)
+		rbtn.pressed.connect(_on_pause_return_to_lobby)
+		vbox.add_child(rbtn)
+		if resume:
+			vbox.move_child(rbtn, mini(vbox.get_child_count() - 1, 2))
+		_return_lobby_button = rbtn
+
 	var existing := vbox.find_child("AshRaceSurrenderButton", true, false)
 	if existing is Button and is_instance_valid(existing):
 		_surrender_button = existing
@@ -1016,7 +1055,6 @@ func _ensure_pause_surrender_button() -> void:
 	var btn := Button.new()
 	btn.name = "AshRaceSurrenderButton"
 	btn.text = "SURRENDER"
-	var resume := vbox.find_child("Resume", true, false)
 	if resume is Button:
 		btn.theme = resume.theme
 		var fsize: int = resume.get_theme_font_size("font_size")
@@ -1027,6 +1065,16 @@ func _ensure_pause_surrender_button() -> void:
 	if resume:
 		vbox.move_child(btn, mini(vbox.get_child_count() - 1, 2))
 	_surrender_button = btn
+
+func _on_pause_return_to_lobby() -> void:
+	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause_ui and is_instance_valid(pause_ui):
+		if pause_ui.has_method("on_click_resume"):
+			pause_ui.on_click_resume()
+		else:
+			pause_ui.visible = false
+	get_tree().paused = false
+	_return_to_lobby()
 
 func _surrender_race() -> void:
 	if not race_active or local_finished or local_forfeited or local_conceded or spectating:
@@ -1196,7 +1244,8 @@ func _refresh_results() -> void:
 			status_str = "climbing %dm (cp %dm)" % [int(float(r["depth"])), int(float(r["checkpoint_depth"]))]
 		var pts_str := ("  +%d" % int(r["points"])) if race_team_mode else ""
 		lines.append("%d. %s%s   %s%s" % [i + 1, String(r["name"]), tag, status_str, pts_str])
-	ui.show_results("\n".join(lines), heading)
+	var in_lobby := (not practice_run) and bool(net.connected)
+	ui.show_results("\n".join(lines), heading, in_lobby)
 
 func _respawn() -> void:
 	var climber = Game.climber
@@ -1267,10 +1316,62 @@ func _end_race_session() -> void:
 	if load_banner and is_instance_valid(load_banner):
 		load_banner.queue_free()
 
+func _invite_steam_friends() -> void:
+	net.open_steam_invite_dialog()
+
+func _disconnect_lobby_in_menu() -> void:
+	net.leave()
+	_refresh_lobby_ui()
+
+func _on_invite_joining() -> void:
+	if race_active:
+		if not leaving:
+			leaving = true
+			_reopen_lobby_on_menu = true
+			call_deferred("_finish_return_to_lobby")
+		return
+	var scene := get_tree().current_scene
+	if scene != null:
+		var menu_ui := scene.find_child("MainMenuUI", true, false)
+		if menu_ui != null:
+			if not ui.menu_open():
+				_open_lobby_menu(menu_ui)
+			else:
+				_refresh_lobby_ui()
+			return
+	_reopen_lobby_on_menu = true
+
+func _return_to_lobby() -> void:
+	if leaving:
+		return
+	if practice_run or not net.connected:
+		_leave()
+		return
+	leaving = true
+	_reopen_lobby_on_menu = true
+	call_deferred("_finish_return_to_lobby")
+
+func _finish_return_to_lobby() -> void:
+	get_tree().paused = false
+	_end_race_session()
+	ui.hide_all()
+	if Game:
+		Game.active_run = false
+		Game.in_main_menu = true
+		Game.in_sandbox_mode = false
+		if Game.has_method("on_new_loaded_level"):
+			Game.on_new_loaded_level()
+	var loader := get_node_or_null("/root/SceneLoader")
+	if loader and loader.has_method("load_scene"):
+		loader.load_scene(_go_to_main_menu)
+	else:
+		_go_to_main_menu()
+
 func _leave() -> void:
 	if leaving:
 		return
 	leaving = true
+	_reopen_lobby_on_menu = false
 	call_deferred("_finish_leave")
 
 func _finish_leave() -> void:

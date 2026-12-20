@@ -48,10 +48,10 @@ If the mod loaded, a short **Ash Race loaded** line appears at the top left. Ope
 
 **Steam lobby:**
 
-1. The host chooses **Host Steam lobby** and shares the 5-letter code.
-2. Everyone else chooses **Join Steam lobby** and enters that code.
-3. The host can reroll the seed or change the difficulty.
-4. The host chooses **Start race**.
+1. The host chooses **Host Steam lobby** and either shares the 5-letter code or invites friends directly through Steam (**Invite Steam friends** or Steam's **Invite to Game** / **Join Game** context menu).
+2. Other players join via **Join Steam lobby** with the 5-letter code or by accepting a Steam invite.
+3. The host can reroll the seed, change the difficulty, switch Free-For-All / Teams, or set a Lives limit.
+4. The host chooses **Start race**. After a race, players can click **Return to lobby** (from the results screen or pause menu) to stay in the same lobby for another round.
 
 **Direct lobby:**
 

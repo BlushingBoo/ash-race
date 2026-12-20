@@ -12,7 +12,10 @@ signal lives_changed(lives: int)
 signal toggle_role
 signal toggle_team
 signal start_race
+signal invite_steam_friends
+signal disconnect_lobby
 signal leave_lobby
+signal return_to_lobby
 signal spectate_requested
 signal close_results
 signal back_requested
@@ -49,8 +52,12 @@ var mode_button: Button
 var lives_spin: SpinBox
 var role_button: Button
 var team_button: Button
+var invite_button: Button
+var leave_lobby_button: Button
 var results_title: Label
 var results: Label
+var results_return_lobby_button: Button
+var results_close_button: Button
 
 var _bold_font: Font = null
 
@@ -294,6 +301,12 @@ func _ready() -> void:
 	lobby_box.add_child(team_button)
 	lobby_box.add_child(_button("Reroll seed", func(): reroll.emit()))
 	lobby_box.add_child(_button("Start race", func(): start_race.emit()))
+	invite_button = _button("Invite Steam friends", func(): invite_steam_friends.emit())
+	invite_button.visible = false
+	lobby_box.add_child(invite_button)
+	leave_lobby_button = _button("Leave lobby", func(): disconnect_lobby.emit())
+	leave_lobby_button.visible = false
+	lobby_box.add_child(leave_lobby_button)
 	lobby_box.add_child(_button("Back", func(): back_requested.emit()))
 
 	results_box = VBoxContainer.new()
@@ -306,9 +319,13 @@ func _ready() -> void:
 	results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	results_box.add_child(results)
 	results_box.add_child(_button("Spectate", func(): spectate_requested.emit()))
-	results_box.add_child(_button("Back to menu", func(): close_results.emit()))
+	results_return_lobby_button = _button("Return to lobby", func(): return_to_lobby.emit())
+	results_return_lobby_button.visible = false
+	results_box.add_child(results_return_lobby_button)
+	results_close_button = _button("Back to menu", func(): close_results.emit())
+	results_box.add_child(results_close_button)
 
-func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: int = 0, can_edit_rules: bool = true) -> void:
+func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false) -> void:
 	if mode_button:
 		mode_button.text = "Mode: Teams" if is_team_mode else "Mode: Free-For-All"
 	if lives_spin:
@@ -321,6 +338,10 @@ func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: i
 	if team_button:
 		team_button.visible = is_team_mode and role != "spectator"
 		team_button.text = "Team: Ash" if team == 1 else "Team: Ember"
+	if invite_button:
+		invite_button.visible = can_invite_steam
+	if leave_lobby_button:
+		leave_lobby_button.visible = is_in_lobby
 
 func show_menu(status_text: String, body_text: String) -> void:
 	visible = true
@@ -341,7 +362,7 @@ func show_hud(text: String) -> void:
 	hud.text = text
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func show_results(text: String, heading: String = "RACE RESULTS") -> void:
+func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool = false) -> void:
 	visible = true
 	hud.visible = false
 	scorecard_panel.visible = false
@@ -350,6 +371,10 @@ func show_results(text: String, heading: String = "RACE RESULTS") -> void:
 	results_box.visible = true
 	if results_title:
 		results_title.text = heading
+	if results_return_lobby_button:
+		results_return_lobby_button.visible = in_lobby
+	if results_close_button:
+		results_close_button.text = "Leave lobby" if in_lobby else "Back to menu"
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
