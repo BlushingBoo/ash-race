@@ -162,10 +162,10 @@ func start_race() -> void:
 	_announced_finishers.clear()
 	rpc_begin_race.rpc(seed_value, difficulty, team_mode, player_meta)
 
-func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false) -> void:
+func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false, checkpoint_depth: float = 0.0) -> void:
 	if not connected:
 		return
-	rpc_state.rpc(position, yaw, depth, finished, finish_time, is_spectating, is_forfeited)
+	rpc_state.rpc(position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth)
 
 func report_finish(finish_time: float) -> void:
 	if not connected:
@@ -394,7 +394,7 @@ func rpc_begin_race(p_seed: int, p_difficulty: int, p_team_mode: bool, meta: Dic
 	race_started.emit(seed_value, difficulty, team_mode)
 
 @rpc("any_peer", "unreliable")
-func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool) -> void:
+func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0) -> void:
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id == 0:
 		return
@@ -403,6 +403,7 @@ func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, fini
 		"position": position,
 		"yaw": yaw,
 		"depth": depth,
+		"checkpoint_depth": checkpoint_depth,
 		"finished": finished,
 		"time": finish_time,
 		"name": String(meta.get("name", players.get(peer_id, "Climber"))),

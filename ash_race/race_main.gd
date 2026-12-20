@@ -32,6 +32,7 @@ var local_finished := false
 var local_finish_time := 0.0
 var local_forfeited := false
 var local_forfeit_depth := 0.0
+var local_checkpoint_depth := 0.0
 var spectating := false
 var showing_results := false
 var deaths := 0
@@ -385,6 +386,7 @@ func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = fa
 	local_finish_time = 0.0
 	local_forfeited = false
 	local_forfeit_depth = 0.0
+	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
 	deaths = 0
@@ -558,6 +560,7 @@ func _compute_live_rankings() -> Dictionary:
 		var prole: String
 		var pteam: int
 		var depth := 0.0
+		var cp_depth := 0.0
 		var is_fin := finished_map.has(pid)
 		var fin_time := float(finished_map[pid]["time"]) if is_fin else 0.0
 		var is_forfeit: bool = bool(net.forfeited.has(pid)) or (is_local and local_forfeited)
@@ -567,6 +570,7 @@ func _compute_live_rankings() -> Dictionary:
 			pname = net.local_name()
 			prole = local_role
 			pteam = local_team
+			cp_depth = local_checkpoint_depth
 			if local_finished:
 				is_fin = true
 				fin_time = local_finish_time
@@ -582,6 +586,7 @@ func _compute_live_rankings() -> Dictionary:
 			prole = String(meta.get("role", st.get("role", "climber")))
 			pteam = int(meta.get("team", st.get("team", 0)))
 			depth = maxf(0.0, float(st.get("depth", 0.0)))
+			cp_depth = maxf(0.0, float(st.get("checkpoint_depth", 0.0)))
 			if bool(st.get("finished", false)) and not is_fin:
 				is_fin = true
 				fin_time = float(st.get("time", 0.0))
@@ -602,6 +607,7 @@ func _compute_live_rankings() -> Dictionary:
 			"name": pname,
 			"team": pteam % 2,
 			"depth": depth,
+			"checkpoint_depth": cp_depth,
 			"finished": is_fin,
 			"time": fin_time,
 			"forfeited": is_forfeit,
@@ -718,14 +724,22 @@ func _update_scorecard(delta: float) -> void:
 			right = "FORFEIT (%dm)" % int(float(r["depth"]))
 		else:
 			right = "%dm" % int(float(r["depth"]))
-		if race_team_mode:
-			right += "   +%d" % int(r["points"])
+		var cp_d := int(float(r["checkpoint_depth"]))
+		var cp_text := "%dm" % cp_d
 		var col: Color = Color(1.0, 0.94, 0.62) if is_loc else (TEAM_COLORS[rteam] if race_team_mode else Color(0.90, 0.85, 0.78))
+		var cp_col := Color(0.60, 0.56, 0.54) if bool(r["forfeited"]) else Color(0.74, 0.90, 0.92)
 		if bool(r["forfeited"]):
 			col = Color(0.60, 0.56, 0.54)
 		elif bool(r["finished"]) and not is_loc:
 			col = Color(0.75, 0.98, 0.78)
-		rows.append({"left": left, "right": right, "color": col})
+		rows.append({
+			"left": left,
+			"checkpoint": cp_text,
+			"checkpoint_color": cp_col,
+			"right": right,
+			"points": ("+%d" % int(r["points"])) if race_team_mode else "",
+			"color": col,
+		})
 
 	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count)
 
@@ -746,7 +760,7 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 			yaw = climber.global_rotation.y
 			if not local_forfeited:
 				depth = maxf(0.0, -climber.global_position.y)
-		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited)
+		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, local_checkpoint_depth)
 
 	for peer_id in net.remote_states.keys():
 		var pid := int(peer_id)
@@ -992,7 +1006,8 @@ func _play_ember_pickup_sound() -> void:
 		add_child(_fallback_ember_sfx)
 	_fallback_ember_sfx.play()
 
-func _on_checkpoint(_stand: Vector3) -> void:
+func _on_checkpoint(stand: Vector3) -> void:
+	local_checkpoint_depth = maxf(0.0, -stand.y)
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
 		if climber.has_method("heal"):
@@ -1103,6 +1118,7 @@ func _end_race_session() -> void:
 	race_scene_seen = false
 	local_finished = false
 	local_forfeited = false
+	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
 	practice_run = false

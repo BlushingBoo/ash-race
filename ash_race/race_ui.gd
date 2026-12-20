@@ -169,10 +169,11 @@ func _ready() -> void:
 	# Hold-Tab semi-transparent centered scorecard overlay.
 	scorecard_panel = PanelContainer.new()
 	scorecard_panel.set_anchors_preset(Control.PRESET_CENTER)
-	scorecard_panel.offset_left = -215
-	scorecard_panel.offset_top = -140
-	scorecard_panel.offset_right = 215
-	scorecard_panel.offset_bottom = 140
+	scorecard_panel.offset_left = -280
+	scorecard_panel.offset_top = -150
+	scorecard_panel.offset_right = 280
+	scorecard_panel.offset_bottom = 150
+	scorecard_panel.custom_minimum_size = Vector2(560, 0)
 	scorecard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sc_style := StyleBoxFlat.new()
 	sc_style.bg_color = Color(0.035, 0.028, 0.022, 0.80)
@@ -344,18 +345,62 @@ func set_scorecard(show: bool, title_text: String = "", team_text: String = "", 
 	if rows.is_empty():
 		scorecard_rows_box.add_child(_label("No active climbers", 11))
 	else:
+		var has_pts := false
+		for row in rows:
+			if String(row.get("points", "")) != "":
+				has_pts = true
+				break
+		var hdr := HBoxContainer.new()
+		hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hdr.add_theme_constant_override("separation", 10)
+		var hdr_col := Color(0.68, 0.64, 0.58)
+		var h_player := _label("  Player", 10)
+		h_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h_player.add_theme_color_override("font_color", hdr_col)
+		var h_cp := _label("Checkpoint", 10)
+		h_cp.custom_minimum_size = Vector2(88, 0)
+		h_cp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h_cp.add_theme_color_override("font_color", hdr_col)
+		var h_prog := _label("Depth", 10)
+		h_prog.custom_minimum_size = Vector2(148, 0)
+		h_prog.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h_prog.add_theme_color_override("font_color", hdr_col)
+		hdr.add_child(h_player)
+		hdr.add_child(h_cp)
+		hdr.add_child(h_prog)
+		if has_pts:
+			var h_pts := _label("Pts", 10)
+			h_pts.custom_minimum_size = Vector2(54, 0)
+			h_pts.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			h_pts.add_theme_color_override("font_color", hdr_col)
+			hdr.add_child(h_pts)
+		scorecard_rows_box.add_child(hdr)
+
 		for row in rows:
 			var h := HBoxContainer.new()
 			h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			h.add_theme_constant_override("separation", 10)
 			var col: Color = row.get("color", Color(0.93, 0.86, 0.74))
 			var left := _label(String(row.get("left", "")), 11)
 			left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			left.add_theme_color_override("font_color", col)
+			var cp := _label(String(row.get("checkpoint", "0m")), 11)
+			cp.custom_minimum_size = Vector2(88, 0)
+			cp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cp.add_theme_color_override("font_color", row.get("checkpoint_color", Color(0.76, 0.88, 0.88)))
 			var right := _label(String(row.get("right", "")), 11)
+			right.custom_minimum_size = Vector2(148, 0)
 			right.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			right.add_theme_color_override("font_color", col)
 			h.add_child(left)
+			h.add_child(cp)
 			h.add_child(right)
+			if has_pts:
+				var pts := _label(String(row.get("points", "")), 11)
+				pts.custom_minimum_size = Vector2(54, 0)
+				pts.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				pts.add_theme_color_override("font_color", col)
+				h.add_child(pts)
 			scorecard_rows_box.add_child(h)
 	scorecard_footer.text = footer_text
 
