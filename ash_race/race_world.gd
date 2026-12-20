@@ -21,6 +21,8 @@ var _pickups: Array[Node3D] = []
 var _validated_pickup_positions: Array[Vector3] = []
 var _ground_props: Array[Node3D] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
+var checkpoint_reached_index: int = -1
+var deepest_checkpoint_depth: float = 0.0
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
@@ -41,6 +43,8 @@ func build(p_layout: Dictionary) -> void:
 	_ground_props.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
+	checkpoint_reached_index = -1
+	deepest_checkpoint_depth = 0.0
 
 	for entry in layout["checkpoints"]:
 		var stand_pos: Vector3 = entry["stand"] if entry is Dictionary else entry
@@ -679,14 +683,41 @@ func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exc
 				return {"kiln": cand, "open_dir": open_dir, "needs_deck": true}
 	return {}
 
+func _mark_checkpoints_up_to_depth(depth_limit: float) -> void:
+	for i in _checkpoint_entries.size():
+		var st: Vector3 = _checkpoint_entries[i]["stand"]
+		if maxf(0.0, -st.y) <= depth_limit + 0.5:
+			_triggered_checkpoints[i] = true
+			_checkpoint_dwell.erase(i)
+
+func apply_shared_checkpoint(cp_idx: int, fallback_stand: Vector3, depth_hint: float = 0.0) -> Vector3:
+	var stand: Vector3 = fallback_stand
+	if cp_idx >= 0 and cp_idx < _checkpoint_entries.size():
+		stand = _checkpoint_entries[cp_idx]["stand"]
+	var d := maxf(depth_hint, maxf(0.0, -stand.y))
+	if d <= deepest_checkpoint_depth + 0.5:
+		return last_checkpoint
+	deepest_checkpoint_depth = d
+	checkpoint_reached_index = cp_idx
+	last_checkpoint = stand
+	_mark_checkpoints_up_to_depth(d)
+	return stand
+
 func _trigger_checkpoint(idx: int) -> void:
 	if _triggered_checkpoints.has(idx):
 		return
 	if idx < 0 or idx >= _checkpoint_entries.size():
 		return
-	_triggered_checkpoints[idx] = true
 	var stand: Vector3 = _checkpoint_entries[idx]["stand"]
+	var d := maxf(0.0, -stand.y)
+	if d <= deepest_checkpoint_depth + 0.5:
+		_triggered_checkpoints[idx] = true
+		_checkpoint_dwell.erase(idx)
+		return
+	deepest_checkpoint_depth = d
+	checkpoint_reached_index = idx
 	last_checkpoint = stand
+	_mark_checkpoints_up_to_depth(d)
 	checkpoint_reached.emit(stand)
 
 func _finish_palette(difficulty: int) -> Dictionary:

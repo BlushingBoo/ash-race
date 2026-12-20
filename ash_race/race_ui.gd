@@ -50,6 +50,7 @@ var status: Label
 var body: Label
 var code_edit: LineEdit
 var ip_edit: LineEdit
+var difficulty_button: Button
 var mode_button: Button
 var lives_spin: SpinBox
 var role_button: Button
@@ -291,7 +292,8 @@ func _ready() -> void:
 	lobby_box.add_child(_button("Host direct lobby", func(): host_direct.emit()))
 	lobby_box.add_child(_button("Join direct lobby", func(): join_direct.emit(ip_edit.text.strip_edges())))
 	lobby_box.add_child(_button("Practice this difficulty", func(): practice.emit(_difficulty_from_ui())))
-	lobby_box.add_child(_button("Change difficulty", func(): cycle_difficulty.emit()))
+	difficulty_button = _button("Difficulty: Ash", func(): cycle_difficulty.emit())
+	lobby_box.add_child(difficulty_button)
 	mode_button = _button("Mode: Free-For-All", func(): toggle_team_mode.emit())
 	lobby_box.add_child(mode_button)
 
@@ -342,9 +344,17 @@ func _ready() -> void:
 	results_close_button = _button("Back to menu", func(): close_results.emit())
 	results_box.add_child(results_close_button)
 
-func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false) -> void:
+func update_lobby_controls(game_mode: int, difficulty_name: String, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false) -> void:
+	if difficulty_button:
+		difficulty_button.text = "Difficulty: %s" % difficulty_name
 	if mode_button:
-		mode_button.text = "Mode: Teams" if is_team_mode else "Mode: Free-For-All"
+		match game_mode:
+			1:
+				mode_button.text = "Mode: Teams"
+			2:
+				mode_button.text = "Mode: Team Rush"
+			_:
+				mode_button.text = "Mode: Free-For-All"
 	if lives_spin:
 		var clamped := clampi(lives, 0, 99)
 		if int(round(lives_spin.value)) != clamped:
@@ -353,7 +363,7 @@ func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: i
 	if role_button:
 		role_button.text = "Role: Spectator" if role == "spectator" else "Role: Climber"
 	if team_button:
-		team_button.visible = is_team_mode and role != "spectator"
+		team_button.visible = (game_mode != 0) and role != "spectator"
 		team_button.text = "Team: Ash" if team == 1 else "Team: Ember"
 	if invite_button:
 		invite_button.visible = can_invite_steam
