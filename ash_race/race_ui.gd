@@ -654,12 +654,12 @@ class ProgressGraphControl extends Control:
 			var dot_y := track_top + ratio * track_h
 			var raw_name := String(e.get("name", "Climber"))
 			if raw_name.length() > 10:
-				raw_name = raw_name.substr(0, 9) + "…"
+				raw_name = raw_name.substr(0, 8) + "..."
 			var prefix := ""
 			if is_fin:
 				prefix = "#%d " % int(e.get("place", 1))
 			elif bool(e.get("local", false)):
-				prefix = "▶ "
+				prefix = "> "
 			items.append({
 				"entry": e,
 				"dot_y": dot_y,

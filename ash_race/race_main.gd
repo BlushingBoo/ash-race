@@ -896,7 +896,7 @@ func _update_scorecard(delta: float) -> void:
 		var r: Dictionary = racers[i]
 		var is_loc := bool(r["local"])
 		var rteam := int(r["team"])
-		var prefix := "▶ " if is_loc else "  "
+		var prefix := "> " if is_loc else "  "
 		var team_tag := (" [%s]" % TEAM_NAMES[rteam]) if race_team_mode else ""
 		var left := "%s%d. %s%s" % [prefix, i + 1, String(r["name"]), team_tag]
 		var right := ""
@@ -1011,6 +1011,10 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 		ghost.visible = true
 		ghost.global_position = ghost.global_position.lerp(state["position"], 0.35)
 		ghost.rotation.y = float(state["yaw"])
+		var pm := ghost.get_node_or_null("PillMesh")
+		if pm is MeshInstance3D and pm.material_override is ShaderMaterial:
+			var pcol := _get_player_color(pid)
+			(pm.material_override as ShaderMaterial).set_shader_parameter("pill_color", Color(pcol.r, pcol.g, pcol.b, 1.0))
 		_update_ghost_label(ghost, pid, pname, float(state.get("depth", 0.0)), bool(state.get("finished", false)), pteam)
 
 func _reset_player_colors(seed_value: int) -> void:
@@ -1018,25 +1022,23 @@ func _reset_player_colors(seed_value: int) -> void:
 	_player_ui_colors.clear()
 	_shuffled_palette.clear()
 	_shuffled_ui_palette.clear()
-	var pool: Array[Color] = []
-	var ui_pool: Array[Color] = []
-	for i in PLAYER_PILL_PALETTE.size():
-		pool.append(PLAYER_PILL_PALETTE[i])
-		ui_pool.append(PLAYER_UI_PALETTE[i])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(seed_value) ^ 0x51A7C01D
-	for i in range(pool.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp := pool[i]
-		pool[i] = pool[j]
-		pool[j] = tmp
-		var utmp := ui_pool[i]
-		ui_pool[i] = ui_pool[j]
-		ui_pool[j] = utmp
-	_shuffled_palette = pool
-	_shuffled_ui_palette = ui_pool
-	# Pre-assign in sorted peer_id order from the authoritative race roster so every client sees
-	# the exact same unique color per player.
+	var primary: Array[int] = [0, 1, 2, 3, 4, 5]
+	var secondary: Array[int] = [6, 7, 8, 9, 10, 11]
+	for arr in [primary, secondary]:
+		for i in range(arr.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: int = arr[i]
+			arr[i] = arr[j]
+			arr[j] = tmp
+	var order: Array[int] = []
+	order.append_array(primary)
+	order.append_array(secondary)
+	for idx in order:
+		_shuffled_palette.append(PLAYER_PILL_PALETTE[idx])
+		_shuffled_ui_palette.append(PLAYER_UI_PALETTE[idx])
+	# Pre-assign in sorted peer_id order (honoring host-authoritative color_idx when present).
 	var pids: Array[int] = []
 	if net != null:
 		var source: Dictionary = net.player_meta if not net.player_meta.is_empty() else net.players
@@ -1046,6 +1048,12 @@ func _reset_player_colors(seed_value: int) -> void:
 	for pid in pids:
 		_get_player_color(pid)
 
+func _color_pair_for_index(cidx: int) -> Array[Color]:
+	if cidx >= 0 and cidx < PLAYER_PILL_PALETTE.size():
+		return [PLAYER_PILL_PALETTE[cidx], PLAYER_UI_PALETTE[cidx]]
+	var hue := fposmod(float(cidx) * 0.61803398875 + float(race_seed % 997) / 997.0, 1.0)
+	return [Color.from_hsv(hue, 0.96, 0.36), Color.from_hsv(hue, 0.78, 0.96)]
+
 func _get_player_color(peer_id: int) -> Color:
 	if _player_colors.has(peer_id):
 		return _player_colors[peer_id]
@@ -1053,6 +1061,13 @@ func _get_player_color(peer_id: int) -> Color:
 		_reset_player_colors(race_seed)
 		if _player_colors.has(peer_id):
 			return _player_colors[peer_id]
+	if net != null and net.player_meta.has(peer_id) and net.player_meta[peer_id] is Dictionary:
+		var meta_entry: Dictionary = net.player_meta[peer_id]
+		if meta_entry.has("color_idx"):
+			var pair := _color_pair_for_index(int(meta_entry["color_idx"]))
+			_player_colors[peer_id] = pair[0]
+			_player_ui_colors[peer_id] = pair[1]
+			return pair[0]
 	var idx := _player_colors.size()
 	var col: Color
 	var ui_col: Color
@@ -1060,9 +1075,9 @@ func _get_player_color(peer_id: int) -> Color:
 		col = _shuffled_palette[idx]
 		ui_col = _shuffled_ui_palette[idx]
 	else:
-		var hue := fposmod(float(idx) * 0.61803398875 + float(race_seed % 997) / 997.0, 1.0)
-		col = Color.from_hsv(hue, 0.96, 0.36)
-		ui_col = Color.from_hsv(hue, 0.78, 0.96)
+		var fallback := _color_pair_for_index(idx)
+		col = fallback[0]
+		ui_col = fallback[1]
 	_player_colors[peer_id] = col
 	_player_ui_colors[peer_id] = ui_col
 	return col
@@ -1077,9 +1092,9 @@ func _get_label3d_color(peer_id: int, team: int) -> Color:
 		return TEAM_LABEL3D_COLORS[team % 2]
 	var c := _get_player_color(peer_id)
 	return Color(
-		minf(0.42, c.r * 1.10 + 0.04),
-		minf(0.42, c.g * 1.10 + 0.04),
-		minf(0.42, c.b * 1.10 + 0.04),
+		minf(0.44, c.r * 1.08 + 0.11),
+		minf(0.44, c.g * 1.08 + 0.11),
+		minf(0.44, c.b * 1.08 + 0.11),
 		1.0
 	)
 
@@ -1434,7 +1449,7 @@ func _surrender_race() -> void:
 		else:
 			pause_ui.visible = false
 	get_tree().paused = false
-	ui.show_toast("You surrendered the race — now spectating", Color(0.95, 0.72, 0.52, 1.0))
+	ui.show_toast("You surrendered the race - now spectating", Color(0.95, 0.72, 0.52, 1.0))
 	_enter_spectate_mode(start_pos, start_yaw)
 
 func _on_results_spectate() -> void:

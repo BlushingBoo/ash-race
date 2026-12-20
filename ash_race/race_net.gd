@@ -267,7 +267,36 @@ func start_race() -> void:
 	_announced_finishers.clear()
 	_announced_conceders.clear()
 	_host_race_time = 0.0
+	_assign_authoritative_color_indices()
 	rpc_begin_race.rpc(seed_value, difficulty, team_mode, lives_limit, player_meta)
+
+func _assign_authoritative_color_indices() -> void:
+	# Shuffle the 6 maximally distinct primary hues first, then the 6 secondary hues,
+	# and stamp each player's unique color_idx directly in player_meta so host and all
+	# clients are guaranteed identical, non-colliding pill & graph colors.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(seed_value) ^ 0x51A7C01D
+	var primary: Array[int] = [0, 1, 2, 3, 4, 5]
+	var secondary: Array[int] = [6, 7, 8, 9, 10, 11]
+	for arr in [primary, secondary]:
+		for i in range(arr.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: int = arr[i]
+			arr[i] = arr[j]
+			arr[j] = tmp
+	var order: Array[int] = []
+	order.append_array(primary)
+	order.append_array(secondary)
+
+	var pids: Array[int] = []
+	for k in player_meta.keys():
+		pids.append(int(k))
+	pids.sort()
+	for i in pids.size():
+		var pid := pids[i]
+		var entry: Dictionary = player_meta.get(pid, {})
+		entry["color_idx"] = order[i] if i < order.size() else i
+		player_meta[pid] = entry
 
 func set_host_race_time(t: float) -> void:
 	_host_race_time = maxf(0.0, t)
