@@ -4,20 +4,38 @@ const MOD_DIR := "user://ash_race/"
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const TEAM_NAMES := ["Ember", "Ash"]
 const TEAM_COLORS := [Color(1.0, 0.56, 0.34), Color(0.55, 0.80, 1.0)]
+# Idols of Ash WorldEnvironment runs adjustment_brightness=2.0, adjustment_saturation=0.56, and a 1D
+# color-correction LUT that clips any channel >= 0.563 to pure white (1.0). These 3D palette values
+# are calibrated to stay below the clip knee so every player pill and 3D nameplate renders with a
+# distinct, vivid color instead of blowing out to white.
+const TEAM_LABEL3D_COLORS := [Color(0.38, 0.16, 0.02), Color(0.06, 0.24, 0.40)]
 const PLAYER_PILL_PALETTE: Array[Color] = [
-	Color(0.95, 0.34, 0.30), # Coral Red
-	Color(0.28, 0.84, 0.96), # Sky Cyan
-	Color(0.98, 0.78, 0.24), # Golden Amber
-	Color(0.30, 0.90, 0.52), # Emerald Mint
-	Color(0.72, 0.44, 0.98), # Vivid Violet
-	Color(0.96, 0.38, 0.74), # Hot Magenta
-	Color(0.98, 0.54, 0.20), # Tangerine
-	Color(0.34, 0.56, 0.98), # Cobalt Blue
-	Color(0.74, 0.94, 0.28), # Lime Chartreuse
-	Color(0.20, 0.86, 0.74), # Turquoise Teal
-	Color(0.98, 0.62, 0.68), # Soft Rose
-	Color(0.68, 0.74, 0.98), # Ice Lavender
+	Color(0.36, 0.00, 0.00), # Crimson Red
+	Color(0.00, 0.08, 0.38), # Cobalt Blue
+	Color(0.00, 0.33, 0.04), # Emerald Green
+	Color(0.36, 0.23, 0.00), # Amber Gold
+	Color(0.00, 0.30, 0.33), # Electric Cyan
+	Color(0.24, 0.00, 0.38), # Royal Purple
+	Color(0.36, 0.00, 0.24), # Hot Magenta
+	Color(0.38, 0.13, 0.00), # Tangerine
+	Color(0.21, 0.34, 0.00), # Lime Green
+	Color(0.00, 0.31, 0.19), # Deep Teal
+	Color(0.36, 0.04, 0.12), # Rose
+	Color(0.04, 0.22, 0.38), # Sky Blue
 ]
+const PILL_SHADER_CODE := """shader_type spatial;
+render_mode unshaded, fog_disabled;
+
+uniform vec4 pill_color : source_color = vec4(0.36, 0.0, 0.0, 1.0);
+
+void fragment() {
+	vec3 light_dir = normalize(vec3(0.28, 0.65, 0.70));
+	float ndotl = clamp(dot(normalize(NORMAL), light_dir), 0.0, 1.0);
+	float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float shade = mix(0.42, 1.05, ndotl * 0.55 + facing * 0.45);
+	ALBEDO = pill_color.rgb * shade;
+}
+"""
 
 var gen
 var net
@@ -73,6 +91,7 @@ var _reopen_lobby_on_menu := false
 var ghosts: Dictionary = {}
 var _player_colors: Dictionary = {}
 var _shuffled_palette: Array[Color] = []
+var _pill_shader: Shader = null
 var log_lines: PackedStringArray = []
 
 func _ready() -> void:
@@ -939,15 +958,12 @@ func _reset_player_colors(seed_value: int) -> void:
 		pool[i] = pool[j]
 		pool[j] = tmp
 	_shuffled_palette = pool
-	# Pre-assign in sorted peer_id order so every client sees the exact same unique color per player.
+	# Pre-assign in sorted peer_id order from the authoritative race roster so every client sees
+	# the exact same unique color per player.
 	var pids: Array[int] = []
 	if net != null:
-		var seen := {}
-		for k in net.players.keys():
-			seen[int(k)] = true
-		for k in net.player_meta.keys():
-			seen[int(k)] = true
-		for k in seen.keys():
+		var source: Dictionary = net.player_meta if not net.player_meta.is_empty() else net.players
+		for k in source.keys():
 			pids.append(int(k))
 	pids.sort()
 	for pid in pids:
@@ -966,9 +982,26 @@ func _get_player_color(peer_id: int) -> Color:
 		col = _shuffled_palette[idx]
 	else:
 		var hue := fposmod(float(idx) * 0.61803398875 + float(race_seed % 997) / 997.0, 1.0)
-		col = Color.from_hsv(hue, 0.72, 0.94)
+		col = Color.from_hsv(hue, 0.96, 0.36)
 	_player_colors[peer_id] = col
 	return col
+
+func _get_label3d_color(peer_id: int, team: int) -> Color:
+	if race_team_mode:
+		return TEAM_LABEL3D_COLORS[team % 2]
+	var c := _get_player_color(peer_id)
+	return Color(
+		minf(0.42, c.r * 1.10 + 0.04),
+		minf(0.42, c.g * 1.10 + 0.04),
+		minf(0.42, c.b * 1.10 + 0.04),
+		1.0
+	)
+
+func _get_pill_shader() -> Shader:
+	if _pill_shader == null:
+		_pill_shader = Shader.new()
+		_pill_shader.code = PILL_SHADER_CODE
+	return _pill_shader
 
 func _make_ghost(peer_id: int, player_name: String, _team: int = 0) -> Node3D:
 	var root := Node3D.new()
@@ -979,13 +1012,10 @@ func _make_ghost(peer_id: int, player_name: String, _team: int = 0) -> Node3D:
 	capsule.height = 1.5
 	mesh.mesh = capsule
 	mesh.position.y = 0.75
-	var mat := StandardMaterial3D.new()
+	var mat := ShaderMaterial.new()
+	mat.shader = _get_pill_shader()
 	var base_col := _get_player_color(peer_id)
-	mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.88)
-	mat.emission_enabled = true
-	mat.emission = base_col
-	mat.emission_energy_multiplier = 0.24
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.set_shader_parameter("pill_color", Color(base_col.r, base_col.g, base_col.b, 1.0))
 	mesh.material_override = mat
 	root.add_child(mesh)
 	var label := Label3D.new()
@@ -994,7 +1024,11 @@ func _make_ghost(peer_id: int, player_name: String, _team: int = 0) -> Node3D:
 	label.position = Vector3(0.0, 2.0, 0.0)
 	label.font_size = 36
 	label.outline_size = 8
+	label.outline_modulate = Color(0.0, 0.0, 0.0, 1.0)
 	label.fixed_size = true
+	label.no_depth_test = true
+	label.render_priority = 10
+	label.outline_render_priority = 9
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.visible = show_player_names
 	root.add_child(label)
@@ -1006,15 +1040,13 @@ func _update_ghost_label(ghost: Node3D, peer_id: int, pname: String, depth: floa
 		return
 	lbl.visible = show_player_names
 	var team_prefix := ("[%s] " % TEAM_NAMES[team % 2]) if race_team_mode else ""
-	var col: Color = TEAM_COLORS[team % 2] if race_team_mode else _get_player_color(peer_id).lerp(Color.WHITE, 0.35)
-	lbl.modulate = col
+	lbl.modulate = _get_label3d_color(peer_id, team)
 	lbl.fixed_size = true
+	lbl.no_depth_test = true
 	if spectating:
-		lbl.no_depth_test = true
 		lbl.pixel_size = 0.00078
 		lbl.text = "%s%s\n%s" % [team_prefix, pname, "FINISHED" if is_fin else "%dm" % int(depth)]
 	else:
-		lbl.no_depth_test = false
 		var dist := 0.0
 		if Game.climber and is_instance_valid(Game.climber):
 			dist = Game.climber.global_position.distance_to(ghost.global_position)

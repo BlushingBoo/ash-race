@@ -585,12 +585,14 @@ func rpc_begin_race(p_seed: int, p_difficulty: int, p_team_mode: bool, p_lives: 
 	lives_limit = clampi(p_lives, 0, 99)
 	if not meta.is_empty():
 		var clean_meta: Dictionary = {}
+		var clean_players: Dictionary = {}
 		for k in meta.keys():
 			var pid := int(k)
 			clean_meta[pid] = meta[k]
 			if meta[k] is Dictionary:
-				players[pid] = String(meta[k].get("name", players.get(pid, "Climber")))
+				clean_players[pid] = String(meta[k].get("name", players.get(pid, "Climber")))
 		player_meta = clean_meta
+		players = clean_players
 	standings.clear()
 	forfeited.clear()
 	conceded.clear()
