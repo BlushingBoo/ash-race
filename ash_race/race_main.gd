@@ -4,6 +4,20 @@ const MOD_DIR := "user://ash_race/"
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const TEAM_NAMES := ["Ember", "Ash"]
 const TEAM_COLORS := [Color(1.0, 0.56, 0.34), Color(0.55, 0.80, 1.0)]
+const PLAYER_PILL_PALETTE: Array[Color] = [
+	Color(0.95, 0.34, 0.30), # Coral Red
+	Color(0.28, 0.84, 0.96), # Sky Cyan
+	Color(0.98, 0.78, 0.24), # Golden Amber
+	Color(0.30, 0.90, 0.52), # Emerald Mint
+	Color(0.72, 0.44, 0.98), # Vivid Violet
+	Color(0.96, 0.38, 0.74), # Hot Magenta
+	Color(0.98, 0.54, 0.20), # Tangerine
+	Color(0.34, 0.56, 0.98), # Cobalt Blue
+	Color(0.74, 0.94, 0.28), # Lime Chartreuse
+	Color(0.20, 0.86, 0.74), # Turquoise Teal
+	Color(0.98, 0.62, 0.68), # Soft Rose
+	Color(0.68, 0.74, 0.98), # Ice Lavender
+]
 
 var gen
 var net
@@ -57,6 +71,8 @@ var _return_lobby_button: Button = null
 var _reopen_lobby_on_menu := false
 
 var ghosts: Dictionary = {}
+var _player_colors: Dictionary = {}
+var _shuffled_palette: Array[Color] = []
 var log_lines: PackedStringArray = []
 
 func _ready() -> void:
@@ -454,6 +470,7 @@ func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = fa
 	countdown = 3.0
 	_last_heal_msg_seen = false
 	_clear_ghosts()
+	_reset_player_colors(seed_value)
 	_clear_spectate_camera()
 	_apply_balance(difficulty)
 	var layout: Dictionary = gen.generate(seed_value, difficulty)
@@ -883,25 +900,74 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 		var pname := String(state.get("name", "Climber"))
 		var pteam := int(state.get("team", 0))
 		if ghost == null or not is_instance_valid(ghost):
-			ghost = _make_ghost(pname, pteam)
+			ghost = _make_ghost(pid, pname, pteam)
 			ghosts[pid] = ghost
 			get_tree().current_scene.add_child(ghost)
 		ghost.visible = true
 		ghost.global_position = ghost.global_position.lerp(state["position"], 0.35)
 		ghost.rotation.y = float(state["yaw"])
-		_update_ghost_label(ghost, pname, float(state.get("depth", 0.0)), bool(state.get("finished", false)), pteam)
+		_update_ghost_label(ghost, pid, pname, float(state.get("depth", 0.0)), bool(state.get("finished", false)), pteam)
 
-func _make_ghost(player_name: String, team: int = 0) -> Node3D:
+func _reset_player_colors(seed_value: int) -> void:
+	_player_colors.clear()
+	_shuffled_palette.clear()
+	var pool: Array[Color] = []
+	for c in PLAYER_PILL_PALETTE:
+		pool.append(c)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(seed_value) ^ 0x51A7C01D
+	for i in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	_shuffled_palette = pool
+	# Pre-assign in sorted peer_id order so every client sees the exact same unique color per player.
+	var pids: Array[int] = []
+	if net != null:
+		var seen := {}
+		for k in net.players.keys():
+			seen[int(k)] = true
+		for k in net.player_meta.keys():
+			seen[int(k)] = true
+		for k in seen.keys():
+			pids.append(int(k))
+	pids.sort()
+	for pid in pids:
+		_get_player_color(pid)
+
+func _get_player_color(peer_id: int) -> Color:
+	if _player_colors.has(peer_id):
+		return _player_colors[peer_id]
+	if _shuffled_palette.is_empty():
+		_reset_player_colors(race_seed)
+		if _player_colors.has(peer_id):
+			return _player_colors[peer_id]
+	var idx := _player_colors.size()
+	var col: Color
+	if idx < _shuffled_palette.size():
+		col = _shuffled_palette[idx]
+	else:
+		var hue := fposmod(float(idx) * 0.61803398875 + float(race_seed % 997) / 997.0, 1.0)
+		col = Color.from_hsv(hue, 0.72, 0.94)
+	_player_colors[peer_id] = col
+	return col
+
+func _make_ghost(peer_id: int, player_name: String, _team: int = 0) -> Node3D:
 	var root := Node3D.new()
 	var mesh := MeshInstance3D.new()
+	mesh.name = "PillMesh"
 	var capsule := CapsuleMesh.new()
 	capsule.radius = 0.28
 	capsule.height = 1.5
 	mesh.mesh = capsule
 	mesh.position.y = 0.75
 	var mat := StandardMaterial3D.new()
-	var base_col: Color = TEAM_COLORS[team % 2] if race_team_mode else Color(0.75, 0.55, 0.32)
-	mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.85)
+	var base_col := _get_player_color(peer_id)
+	mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.88)
+	mat.emission_enabled = true
+	mat.emission = base_col
+	mat.emission_energy_multiplier = 0.24
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material_override = mat
 	root.add_child(mesh)
@@ -909,30 +975,34 @@ func _make_ghost(player_name: String, team: int = 0) -> Node3D:
 	label.name = "NameLabel"
 	label.text = player_name
 	label.position = Vector3(0.0, 2.0, 0.0)
-	label.font_size = 22
-	label.outline_size = 6
+	label.font_size = 36
+	label.outline_size = 8
+	label.fixed_size = true
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.visible = show_player_names
 	root.add_child(label)
 	return root
 
-func _update_ghost_label(ghost: Node3D, pname: String, depth: float, is_fin: bool, team: int) -> void:
+func _update_ghost_label(ghost: Node3D, peer_id: int, pname: String, depth: float, is_fin: bool, team: int) -> void:
 	var lbl := ghost.get_node_or_null("NameLabel")
 	if not (lbl is Label3D):
 		return
 	lbl.visible = show_player_names
 	var team_prefix := ("[%s] " % TEAM_NAMES[team % 2]) if race_team_mode else ""
-	var col: Color = TEAM_COLORS[team % 2] if race_team_mode else Color(1.0, 0.94, 0.78)
+	var col: Color = TEAM_COLORS[team % 2] if race_team_mode else _get_player_color(peer_id).lerp(Color.WHITE, 0.35)
 	lbl.modulate = col
+	lbl.fixed_size = true
 	if spectating:
 		lbl.no_depth_test = true
-		lbl.fixed_size = true
-		lbl.pixel_size = 0.0012
+		lbl.pixel_size = 0.00078
 		lbl.text = "%s%s\n%s" % [team_prefix, pname, "FINISHED" if is_fin else "%dm" % int(depth)]
 	else:
 		lbl.no_depth_test = false
-		lbl.fixed_size = false
-		lbl.pixel_size = 0.0032
+		var dist := 0.0
+		if Game.climber and is_instance_valid(Game.climber):
+			dist = Game.climber.global_position.distance_to(ghost.global_position)
+		var t := clampf((dist - 35.0) / 145.0, 0.0, 1.0)
+		lbl.pixel_size = lerpf(0.00095, 0.00068, t)
 		lbl.text = "%s%s" % [team_prefix, pname]
 
 func _apply_ghost_name_visibility() -> void:
@@ -1474,6 +1544,8 @@ func _end_race_session() -> void:
 	menu_button = null
 	_clear_spectate_camera()
 	_clear_ghosts()
+	_player_colors.clear()
+	_shuffled_palette.clear()
 	ui.hide_all()
 	_restore_menu_nodes()
 	if load_banner and is_instance_valid(load_banner):
