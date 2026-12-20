@@ -23,6 +23,21 @@ const PLAYER_PILL_PALETTE: Array[Color] = [
 	Color(0.36, 0.04, 0.12), # Rose
 	Color(0.04, 0.22, 0.38), # Sky Blue
 ]
+# Matching 2D CanvasLayer UI colors (unaffected by the 3D WorldEnvironment LUT) for each palette slot.
+const PLAYER_UI_PALETTE: Array[Color] = [
+	Color(0.92, 0.22, 0.22), # Crimson Red
+	Color(0.28, 0.48, 1.00), # Cobalt Blue
+	Color(0.22, 0.86, 0.32), # Emerald Green
+	Color(1.00, 0.72, 0.22), # Amber Gold
+	Color(0.26, 0.90, 0.98), # Electric Cyan
+	Color(0.76, 0.34, 1.00), # Royal Purple
+	Color(1.00, 0.28, 0.72), # Hot Magenta
+	Color(1.00, 0.48, 0.18), # Tangerine
+	Color(0.64, 0.94, 0.22), # Lime Green
+	Color(0.20, 0.86, 0.56), # Deep Teal
+	Color(0.98, 0.34, 0.46), # Rose
+	Color(0.34, 0.72, 1.00), # Sky Blue
+]
 const PILL_SHADER_CODE := """shader_type spatial;
 render_mode unshaded, fog_disabled;
 
@@ -75,11 +90,13 @@ var deaths := 0
 var respawning := false
 var sync_accum := 0.0
 var scorecard_accum := 0.0
+var progress_graph_accum := 0.0
 
 var spectate_camera: Camera3D = null
 var spectate_yaw := 0.0
 var spectate_pitch := -0.35
 var show_player_names := true
+var show_progress_graph := true
 var _spectate_origin_pos := Vector3.ZERO
 var _spectate_origin_yaw := 0.0
 var _has_spectate_origin := false
@@ -90,7 +107,9 @@ var _reopen_lobby_on_menu := false
 
 var ghosts: Dictionary = {}
 var _player_colors: Dictionary = {}
+var _player_ui_colors: Dictionary = {}
 var _shuffled_palette: Array[Color] = []
+var _shuffled_ui_palette: Array[Color] = []
 var _pill_shader: Shader = null
 var log_lines: PackedStringArray = []
 
@@ -163,6 +182,13 @@ func _input(event: InputEvent) -> void:
 			show_player_names = not show_player_names
 			_apply_ghost_name_visibility()
 			ui.show_toast("Player names: %s" % ("ON" if show_player_names else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
+			return
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_M or event.physical_keycode == KEY_M):
+		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
+			show_progress_graph = not show_progress_graph
+			progress_graph_accum = 99.0
+			_update_progress_graph(0.0, get_tree().current_scene)
+			ui.show_toast("Progress graph: %s" % ("ON" if show_progress_graph else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
 			return
 	if not spectating:
 		return
@@ -562,6 +588,7 @@ func _update_race(delta: float) -> void:
 			_update_spectator_camera(delta)
 		_sync_and_draw_ghosts(delta, climber)
 		_update_scorecard(delta)
+		_update_progress_graph(delta, world)
 		ui.show_hud(_hud_text("Hold  %0.1f" % max(countdown, 0.0)))
 		if countdown <= 0.0 and world.has_method("arm_finish"):
 			world.arm_finish()
@@ -579,6 +606,7 @@ func _update_race(delta: float) -> void:
 		_update_spectator_camera(delta)
 		_sync_and_draw_ghosts(delta, climber)
 		_update_scorecard(delta)
+		_update_progress_graph(delta, world)
 		ui.show_hud(_hud_text("SPECTATING"))
 		return
 
@@ -608,6 +636,7 @@ func _update_race(delta: float) -> void:
 
 	_sync_and_draw_ghosts(delta, climber)
 	_update_scorecard(delta)
+	_update_progress_graph(delta, world)
 	ui.show_hud(_hud_text(""))
 
 func _intercept_heal_toast(climber: Node) -> void:
@@ -900,6 +929,46 @@ func _update_scorecard(delta: float) -> void:
 
 	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count)
 
+func _update_progress_graph(delta: float, world: Node) -> void:
+	if not show_progress_graph or ui.menu_open() or showing_results or world == null or world.name != "AshRaceWorld":
+		ui.set_progress_graph(false)
+		return
+	progress_graph_accum += delta
+	if progress_graph_accum < 0.06 and ui.progress_graph and ui.progress_graph.visible:
+		return
+	progress_graph_accum = 0.0
+
+	var total_depth := 2500.0
+	if world.get("layout") is Dictionary:
+		total_depth = maxf(1.0, -float(world.layout.get("finish_y", -2500.0)))
+	var cp_depths: Array = []
+	if world.get("checkpoints") is Array:
+		for cp in world.checkpoints:
+			if cp is Vector3:
+				cp_depths.append(maxf(0.0, -cp.y))
+
+	var ranking := _compute_live_rankings()
+	var racers: Array = ranking["racers"]
+	var entries: Array = []
+	for i in racers.size():
+		var r: Dictionary = racers[i]
+		var pid := int(r["id"])
+		var is_conceded := bool(r["conceded"])
+		var depth_val := float(r["checkpoint_depth"]) if is_conceded else float(r["depth"])
+		entries.append({
+			"id": pid,
+			"name": String(r["name"]),
+			"depth": depth_val,
+			"color": _get_player_ui_color(pid),
+			"team": int(r["team"]),
+			"local": bool(r["local"]),
+			"finished": bool(r["finished"]),
+			"place": i + 1,
+			"conceded": is_conceded,
+			"forfeited": bool(r["forfeited"]),
+		})
+	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode)
+
 func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 	if practice_run or not net.connected:
 		return
@@ -946,10 +1015,14 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 
 func _reset_player_colors(seed_value: int) -> void:
 	_player_colors.clear()
+	_player_ui_colors.clear()
 	_shuffled_palette.clear()
+	_shuffled_ui_palette.clear()
 	var pool: Array[Color] = []
-	for c in PLAYER_PILL_PALETTE:
-		pool.append(c)
+	var ui_pool: Array[Color] = []
+	for i in PLAYER_PILL_PALETTE.size():
+		pool.append(PLAYER_PILL_PALETTE[i])
+		ui_pool.append(PLAYER_UI_PALETTE[i])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(seed_value) ^ 0x51A7C01D
 	for i in range(pool.size() - 1, 0, -1):
@@ -957,7 +1030,11 @@ func _reset_player_colors(seed_value: int) -> void:
 		var tmp := pool[i]
 		pool[i] = pool[j]
 		pool[j] = tmp
+		var utmp := ui_pool[i]
+		ui_pool[i] = ui_pool[j]
+		ui_pool[j] = utmp
 	_shuffled_palette = pool
+	_shuffled_ui_palette = ui_pool
 	# Pre-assign in sorted peer_id order from the authoritative race roster so every client sees
 	# the exact same unique color per player.
 	var pids: Array[int] = []
@@ -978,13 +1055,22 @@ func _get_player_color(peer_id: int) -> Color:
 			return _player_colors[peer_id]
 	var idx := _player_colors.size()
 	var col: Color
+	var ui_col: Color
 	if idx < _shuffled_palette.size():
 		col = _shuffled_palette[idx]
+		ui_col = _shuffled_ui_palette[idx]
 	else:
 		var hue := fposmod(float(idx) * 0.61803398875 + float(race_seed % 997) / 997.0, 1.0)
 		col = Color.from_hsv(hue, 0.96, 0.36)
+		ui_col = Color.from_hsv(hue, 0.78, 0.96)
 	_player_colors[peer_id] = col
+	_player_ui_colors[peer_id] = ui_col
 	return col
+
+func _get_player_ui_color(peer_id: int) -> Color:
+	if not _player_ui_colors.has(peer_id):
+		_get_player_color(peer_id)
+	return _player_ui_colors.get(peer_id, Color(0.92, 0.86, 0.74))
 
 func _get_label3d_color(peer_id: int, team: int) -> Color:
 	if race_team_mode:
@@ -1112,7 +1198,7 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
 
-	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  N names  •  Tab scorecard  •  Esc menu")
+	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  N names  •  M graph  •  Tab scorecard  •  Esc menu")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
@@ -1594,7 +1680,9 @@ func _end_race_session() -> void:
 	_clear_spectate_camera()
 	_clear_ghosts()
 	_player_colors.clear()
+	_player_ui_colors.clear()
 	_shuffled_palette.clear()
+	_shuffled_ui_palette.clear()
 	ui.hide_all()
 	_restore_menu_nodes()
 	if load_banner and is_instance_valid(load_banner):

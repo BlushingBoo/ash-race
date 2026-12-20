@@ -41,6 +41,8 @@ var scorecard_teams: Label
 var scorecard_rows_box: VBoxContainer
 var scorecard_footer: Label
 
+var progress_graph: Control
+
 var menu_panel: PanelContainer
 var lobby_box: VBoxContainer
 var results_box: VBoxContainer
@@ -229,6 +231,19 @@ func _ready() -> void:
 	sc_vbox.add_child(scorecard_footer)
 	hud_root.add_child(scorecard_panel)
 
+	# Right-side vertical descent progress graph (toggled with M).
+	progress_graph = ProgressGraphControl.new()
+	progress_graph.name = "ProgressGraph"
+	progress_graph.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	progress_graph.offset_left = -142
+	progress_graph.offset_top = -190
+	progress_graph.offset_right = -12
+	progress_graph.offset_bottom = 190
+	progress_graph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	progress_graph.setup(_bold_font)
+	progress_graph.visible = false
+	hud_root.add_child(progress_graph)
+
 	# Lobby / Results menu panel.
 	menu_panel = PanelContainer.new()
 	menu_panel.visible = false
@@ -348,6 +363,8 @@ func show_menu(status_text: String, body_text: String) -> void:
 	hud.visible = false
 	scorecard_panel.visible = false
 	spectator_hint.visible = false
+	if progress_graph:
+		progress_graph.visible = false
 	menu_panel.visible = true
 	lobby_box.visible = true
 	results_box.visible = false
@@ -366,6 +383,8 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 	visible = true
 	hud.visible = false
 	scorecard_panel.visible = false
+	if progress_graph:
+		progress_graph.visible = false
 	menu_panel.visible = true
 	lobby_box.visible = false
 	results_box.visible = true
@@ -382,6 +401,14 @@ func set_spectator_hint(show: bool, text: String = "") -> void:
 	spectator_hint.visible = show
 	if show:
 		spectator_hint_label.text = text
+
+func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_depths: Array = [], entries: Array = [], is_team_mode: bool = false) -> void:
+	if progress_graph == null:
+		return
+	progress_graph.visible = show
+	if not show:
+		return
+	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode)
 
 func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "") -> void:
 	scorecard_panel.visible = show
@@ -510,6 +537,8 @@ func hide_all() -> void:
 	hud.visible = false
 	scorecard_panel.visible = false
 	spectator_hint.visible = false
+	if progress_graph:
+		progress_graph.visible = false
 	toast_label.visible = false
 	finish_banner.visible = false
 	_toast_timer = 0.0
@@ -544,3 +573,185 @@ func _button(text: String, callback: Callable) -> Button:
 	button.text = text
 	button.pressed.connect(callback)
 	return button
+
+
+class ProgressGraphControl extends Control:
+	const TEAM_RING_COLORS := [Color(1.0, 0.56, 0.34, 0.95), Color(0.55, 0.80, 1.0, 0.95)]
+
+	var _font: Font = null
+	var _bg_style: StyleBoxFlat = null
+	var _total_depth: float = 2500.0
+	var _checkpoint_depths: Array = []
+	var _entries: Array = []
+	var _team_mode: bool = false
+
+	func setup(bold_font: Font) -> void:
+		_font = bold_font if bold_font != null else ThemeDB.fallback_font
+		_bg_style = StyleBoxFlat.new()
+		_bg_style.bg_color = Color(0.03, 0.025, 0.02, 0.52)
+		_bg_style.border_color = Color(0.68, 0.50, 0.30, 0.30)
+		_bg_style.set_border_width_all(1)
+		_bg_style.set_corner_radius_all(4)
+
+	func update_data(total_depth: float, checkpoint_depths: Array, entries: Array, is_team_mode: bool) -> void:
+		_total_depth = maxf(1.0, total_depth)
+		_checkpoint_depths = checkpoint_depths
+		_entries = entries
+		_team_mode = is_team_mode
+		queue_redraw()
+
+	func _draw() -> void:
+		var f: Font = _font if _font != null else ThemeDB.fallback_font
+		var w := size.x
+		var h := size.y
+		if w <= 10.0 or h <= 40.0:
+			return
+
+		if _bg_style != null:
+			draw_style_box(_bg_style, Rect2(Vector2.ZERO, size))
+
+		var track_x := w - 18.0
+		var track_top := 24.0
+		var track_bottom := h - 30.0
+		var track_h := maxf(20.0, track_bottom - track_top)
+
+		# Top / bottom captions.
+		_draw_text_shadow(f, Vector2(6.0, 15.0), "START", HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 9, Color(0.76, 0.72, 0.66, 0.85))
+		_draw_text_shadow(f, Vector2(6.0, track_bottom + 14.0), "FINISH %dm" % int(round(_total_depth)), HORIZONTAL_ALIGNMENT_LEFT, w - 12.0, 9, Color(0.96, 0.80, 0.44, 0.90))
+		_draw_text_shadow(f, Vector2(0.0, h - 5.0), "M toggle", HORIZONTAL_ALIGNMENT_CENTER, w, 9, Color(0.62, 0.58, 0.52, 0.65))
+
+		# Spine rail background.
+		draw_rect(Rect2(track_x - 1.5, track_top, 3.0, track_h), Color(0.22, 0.19, 0.16, 0.85), true)
+
+		# Leader progress fill along spine.
+		var max_ratio := 0.0
+		for e in _entries:
+			var d := _total_depth if bool(e.get("finished", false)) else float(e.get("depth", 0.0))
+			max_ratio = maxf(max_ratio, clampf(d / _total_depth, 0.0, 1.0))
+		if max_ratio > 0.001:
+			draw_rect(Rect2(track_x - 1.5, track_top, 3.0, track_h * max_ratio), Color(0.78, 0.58, 0.32, 0.42), true)
+
+		# Checkpoint tick marks along spine.
+		for raw_cp in _checkpoint_depths:
+			var cp_r := clampf(float(raw_cp) / _total_depth, 0.0, 1.0)
+			var cy := track_top + cp_r * track_h
+			draw_line(Vector2(track_x - 5.0, cy), Vector2(track_x + 5.0, cy), Color(0.45, 0.86, 0.82, 0.55), 1.5, true)
+
+		# Start & finish end caps.
+		draw_line(Vector2(track_x - 6.0, track_top), Vector2(track_x + 6.0, track_top), Color(0.74, 0.70, 0.64, 0.75), 1.5, true)
+		draw_line(Vector2(track_x - 7.0, track_bottom), Vector2(track_x + 7.0, track_bottom), Color(0.98, 0.78, 0.34, 0.95), 2.5, true)
+
+		if _entries.is_empty():
+			return
+
+		# Build sortable marker list with exact spine Y positions.
+		var items: Array = []
+		for e in _entries:
+			var is_fin := bool(e.get("finished", false))
+			var is_out := bool(e.get("conceded", false)) or bool(e.get("forfeited", false))
+			var d := _total_depth if is_fin else float(e.get("depth", 0.0))
+			var ratio := clampf(d / _total_depth, 0.0, 1.0)
+			var dot_y := track_top + ratio * track_h
+			var raw_name := String(e.get("name", "Climber"))
+			if raw_name.length() > 10:
+				raw_name = raw_name.substr(0, 9) + "…"
+			var prefix := ""
+			if is_fin:
+				prefix = "#%d " % int(e.get("place", 1))
+			elif bool(e.get("local", false)):
+				prefix = "▶ "
+			items.append({
+				"entry": e,
+				"dot_y": dot_y,
+				"label_y": dot_y,
+				"label": prefix + raw_name,
+				"is_fin": is_fin,
+				"is_out": is_out,
+				"local": bool(e.get("local", false)),
+			})
+
+		items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if absf(float(a["dot_y"]) - float(b["dot_y"])) > 0.25:
+				return float(a["dot_y"]) < float(b["dot_y"])
+			return int(a["entry"].get("place", 99)) < int(b["entry"].get("place", 99))
+		)
+
+		# De-overlap label Y positions cleanly so clustered players remain legible.
+		var n := items.size()
+		var min_gap := minf(13.0, track_h / maxf(1.0, float(n)))
+		for i in range(1, n):
+			if float(items[i]["label_y"]) < float(items[i - 1]["label_y"]) + min_gap:
+				items[i]["label_y"] = float(items[i - 1]["label_y"]) + min_gap
+		if float(items[n - 1]["label_y"]) > track_bottom:
+			items[n - 1]["label_y"] = track_bottom
+			for i in range(n - 2, -1, -1):
+				if float(items[i]["label_y"]) > float(items[i + 1]["label_y"]) - min_gap:
+					items[i]["label_y"] = float(items[i + 1]["label_y"]) - min_gap
+		for i in range(n):
+			items[i]["label_y"] = clampf(float(items[i]["label_y"]), track_top + 2.0, track_bottom)
+
+		# Draw labels and leader lines first, then markers (local player on top).
+		var label_width := track_x - 16.0
+		for item in items:
+			var e: Dictionary = item["entry"]
+			var dot_y := float(item["dot_y"])
+			var lbl_y := float(item["label_y"])
+			var is_loc := bool(item["local"])
+			var is_out := bool(item["is_out"])
+			var is_fin := bool(item["is_fin"])
+			var base_col: Color = e.get("color", Color(0.92, 0.86, 0.74))
+			var team_idx := int(e.get("team", 0)) % 2
+			var text_col: Color
+			if is_out:
+				text_col = Color(0.62, 0.58, 0.55, 0.78)
+			elif is_loc:
+				text_col = Color(1.0, 0.95, 0.72, 1.0)
+			elif _team_mode:
+				text_col = TEAM_RING_COLORS[team_idx]
+			else:
+				text_col = base_col.lerp(Color.WHITE, 0.25)
+			if is_fin and not is_loc:
+				text_col = Color(0.76, 0.98, 0.78, 0.95)
+
+			if absf(lbl_y - dot_y) > 2.5:
+				var line_col := Color(text_col.r, text_col.g, text_col.b, 0.35)
+				draw_line(Vector2(track_x - 10.0, lbl_y), Vector2(track_x - 5.0, dot_y), line_col, 1.0, true)
+
+			var fsize := 10 if is_loc else 9
+			_draw_text_shadow(f, Vector2(4.0, lbl_y + 3.5), String(item["label"]), HORIZONTAL_ALIGNMENT_RIGHT, label_width, fsize, text_col)
+
+		# Draw rival markers, then local player marker on top.
+		for pass_local in [false, true]:
+			for item in items:
+				if bool(item["local"]) != pass_local:
+					continue
+				var e: Dictionary = item["entry"]
+				var dot_y := float(item["dot_y"])
+				var center := Vector2(track_x, dot_y)
+				var base_col: Color = e.get("color", Color(0.92, 0.86, 0.74))
+				var team_idx := int(e.get("team", 0)) % 2
+				var is_out := bool(item["is_out"])
+				var is_fin := bool(item["is_fin"])
+
+				if is_out:
+					var mcol := Color(0.68, 0.56, 0.54, 0.85)
+					draw_line(center + Vector2(-3.2, -3.2), center + Vector2(3.2, 3.2), mcol, 1.6, true)
+					draw_line(center + Vector2(-3.2, 3.2), center + Vector2(3.2, -3.2), mcol, 1.6, true)
+					continue
+
+				var radius := 5.2 if pass_local else 4.2
+				draw_circle(center, radius + 1.2, Color(0.02, 0.02, 0.02, 0.90))
+				draw_circle(center, radius, base_col)
+				if pass_local:
+					draw_arc(center, radius + 1.2, 0.0, TAU, 16, Color(1.0, 0.96, 0.80, 0.95), 1.4, true)
+					# Small pointer chevron on the right of the spine so local player stands out instantly.
+					var tip := Vector2(track_x + 7.0, dot_y)
+					draw_polygon(PackedVector2Array([tip, tip + Vector2(4.5, -3.0), tip + Vector2(4.5, 3.0)]), PackedColorArray([Color(1.0, 0.95, 0.72, 0.95)]))
+				elif is_fin:
+					draw_arc(center, radius + 1.1, 0.0, TAU, 16, Color(0.98, 0.84, 0.36, 0.95), 1.3, true)
+				elif _team_mode:
+					draw_arc(center, radius + 1.1, 0.0, TAU, 16, TEAM_RING_COLORS[team_idx], 1.3, true)
+
+	func _draw_text_shadow(f: Font, pos: Vector2, text: String, align: HorizontalAlignment, width: float, font_size: int, color: Color) -> void:
+		draw_string(f, pos + Vector2(1.0, 1.0), text, align, width, font_size, Color(0.0, 0.0, 0.0, 0.85 * color.a))
+		draw_string(f, pos, text, align, width, font_size, color)
