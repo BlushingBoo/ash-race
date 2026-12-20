@@ -14,8 +14,8 @@ This repository contains only the mod. It does not include Idols of Ash. You nee
   - **Ash**: about 2500 m, Normal balance, 2 centipedes (500 m, 1500 m)
   - **Nightmare**: about 4000 m, Nightmare balance, 4 centipedes (500 m, 1500 m, 2500 m, 3500 m), fewer checkpoints
   - **Cinder**: about 6000 m, Unleashed balance, 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m), half as many checkpoints per distance
-- **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**) and team selection (**Ember** / **Ash**)
-- Live depth-based placements, a **Hold-Tab** scorecard with team scores & spectator count, top-center finisher announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish **Spectate**) with through-terrain climber nameplates
+- **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
+- Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
 - Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
 - Falling or dying returns you to the last ledge you stood on and respawns health pickups. The clock keeps running.
 

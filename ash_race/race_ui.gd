@@ -8,6 +8,7 @@ signal practice(difficulty: int)
 signal reroll
 signal cycle_difficulty
 signal toggle_team_mode
+signal lives_changed(lives: int)
 signal toggle_role
 signal toggle_team
 signal start_race
@@ -45,8 +46,10 @@ var body: Label
 var code_edit: LineEdit
 var ip_edit: LineEdit
 var mode_button: Button
+var lives_spin: SpinBox
 var role_button: Button
 var team_button: Button
+var results_title: Label
 var results: Label
 
 var _bold_font: Font = null
@@ -267,6 +270,23 @@ func _ready() -> void:
 	lobby_box.add_child(_button("Change difficulty", func(): cycle_difficulty.emit()))
 	mode_button = _button("Mode: Free-For-All", func(): toggle_team_mode.emit())
 	lobby_box.add_child(mode_button)
+
+	var lives_row := HBoxContainer.new()
+	lives_row.add_theme_constant_override("separation", 6)
+	var lives_lbl := _label("Lives (0 = unlimited):", 11)
+	lives_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lives_spin = SpinBox.new()
+	lives_spin.min_value = 0
+	lives_spin.max_value = 99
+	lives_spin.step = 1
+	lives_spin.rounded = true
+	lives_spin.value = 0
+	lives_spin.custom_minimum_size = Vector2(72, 0)
+	lives_spin.value_changed.connect(func(v: float): lives_changed.emit(clampi(int(round(v)), 0, 99)))
+	lives_row.add_child(lives_lbl)
+	lives_row.add_child(lives_spin)
+	lobby_box.add_child(lives_row)
+
 	role_button = _button("Role: Climber", func(): toggle_role.emit())
 	lobby_box.add_child(role_button)
 	team_button = _button("Team: Ember", func(): toggle_team.emit())
@@ -280,16 +300,22 @@ func _ready() -> void:
 	results_box.visible = false
 	results_box.add_theme_constant_override("separation", 6)
 	stack.add_child(results_box)
-	results_box.add_child(_label("RACE RESULTS", 14))
+	results_title = _label("RACE RESULTS", 14)
+	results_box.add_child(results_title)
 	results = _label("", 11)
 	results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	results_box.add_child(results)
 	results_box.add_child(_button("Spectate", func(): spectate_requested.emit()))
 	results_box.add_child(_button("Back to menu", func(): close_results.emit()))
 
-func update_lobby_controls(is_team_mode: bool, role: String, team: int) -> void:
+func update_lobby_controls(is_team_mode: bool, role: String, team: int, lives: int = 0, can_edit_rules: bool = true) -> void:
 	if mode_button:
 		mode_button.text = "Mode: Teams" if is_team_mode else "Mode: Free-For-All"
+	if lives_spin:
+		var clamped := clampi(lives, 0, 99)
+		if int(round(lives_spin.value)) != clamped:
+			lives_spin.set_value_no_signal(float(clamped))
+		lives_spin.editable = can_edit_rules
 	if role_button:
 		role_button.text = "Role: Spectator" if role == "spectator" else "Role: Climber"
 	if team_button:
@@ -315,13 +341,15 @@ func show_hud(text: String) -> void:
 	hud.text = text
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func show_results(text: String) -> void:
+func show_results(text: String, heading: String = "RACE RESULTS") -> void:
 	visible = true
 	hud.visible = false
 	scorecard_panel.visible = false
 	menu_panel.visible = true
 	lobby_box.visible = false
 	results_box.visible = true
+	if results_title:
+		results_title.text = heading
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

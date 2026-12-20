@@ -23,6 +23,7 @@ var practice_run := false
 var race_seed := 1
 var race_difficulty := 1
 var race_team_mode := false
+var race_lives := 0
 var local_role := "climber"
 var local_team := 0
 
@@ -32,6 +33,9 @@ var local_finished := false
 var local_finish_time := 0.0
 var local_forfeited := false
 var local_forfeit_depth := 0.0
+var local_conceded := false
+var local_concede_time := 0.0
+var local_concede_checkpoint := 0.0
 var local_checkpoint_depth := 0.0
 var spectating := false
 var showing_results := false
@@ -71,6 +75,7 @@ func _ready() -> void:
 	net.race_started.connect(_on_race_started)
 	net.standings_updated.connect(_refresh_results)
 	net.player_finished.connect(_on_player_finished_announce)
+	net.player_conceded.connect(_on_player_conceded_announce)
 	net.net_error.connect(_on_net_error)
 	net.peer_left.connect(_drop_ghost)
 	mod_ready = true
@@ -87,6 +92,7 @@ func _connect_ui() -> void:
 	ui.reroll.connect(_reroll)
 	ui.cycle_difficulty.connect(_cycle_difficulty)
 	ui.toggle_team_mode.connect(_toggle_team_mode)
+	ui.lives_changed.connect(_on_lives_changed)
 	ui.toggle_role.connect(_toggle_role)
 	ui.toggle_team.connect(_toggle_team)
 	ui.start_race.connect(_start_lobby_race)
@@ -251,9 +257,12 @@ func _refresh_lobby_ui() -> void:
 	var active_diff: int = race_difficulty if not net.connected else int(net.difficulty)
 	var active_seed: int = race_seed if not net.connected else int(net.seed_value)
 	var active_teams: bool = race_team_mode if not net.connected else bool(net.team_mode)
-	ui.update_lobby_controls(active_teams, local_role, local_team)
+	var active_lives: int = race_lives if not net.connected else int(net.lives_limit)
+	var can_edit: bool = (not net.connected) or bool(net.is_host)
+	ui.update_lobby_controls(active_teams, local_role, local_team, active_lives, can_edit)
 	var lines: PackedStringArray = []
-	lines.append("Difficulty: %s  |  Mode: %s" % [gen.difficulty_name(active_diff), "Teams" if active_teams else "Free-For-All"])
+	var lives_str := "Unlimited" if active_lives <= 0 else str(active_lives)
+	lines.append("Difficulty: %s  |  Mode: %s  |  Lives: %s" % [gen.difficulty_name(active_diff), "Teams" if active_teams else "Free-For-All", lives_str])
 	lines.append("Seed: %d" % active_seed)
 	if net.lobby_code != "":
 		lines.append("Code: %s" % net.lobby_code)
@@ -293,7 +302,7 @@ func _host_steam(difficulty: int) -> void:
 	race_difficulty = difficulty
 	race_seed = _new_seed()
 	net.set_local_profile(local_role, local_team)
-	net.host_steam_lobby(_new_code(), race_seed, race_difficulty, race_team_mode)
+	net.host_steam_lobby(_new_code(), race_seed, race_difficulty, race_team_mode, race_lives)
 
 func _join_steam(code: String) -> void:
 	if code.length() != 5:
@@ -307,6 +316,7 @@ func _host_direct() -> void:
 	net.seed_value = race_seed
 	net.difficulty = race_difficulty
 	net.team_mode = race_team_mode
+	net.lives_limit = race_lives
 	net.set_local_profile(local_role, local_team)
 	net.host_direct()
 	_refresh_lobby_ui()
@@ -325,7 +335,7 @@ func _cycle_difficulty() -> void:
 	race_difficulty = (race_difficulty + 1) % 3
 	ui.set_difficulty(race_difficulty)
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, race_difficulty, net.team_mode)
+		net.set_lobby_rules(net.seed_value, race_difficulty, net.team_mode, net.lives_limit)
 	_refresh_lobby_ui()
 
 func _toggle_team_mode() -> void:
@@ -334,7 +344,17 @@ func _toggle_team_mode() -> void:
 		return
 	race_team_mode = not race_team_mode
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, net.difficulty, race_team_mode)
+		net.set_lobby_rules(net.seed_value, net.difficulty, race_team_mode, net.lives_limit)
+	_refresh_lobby_ui()
+
+func _on_lives_changed(lives: int) -> void:
+	var clamped := clampi(lives, 0, 99)
+	if net.connected and not net.is_host:
+		_refresh_lobby_ui()
+		return
+	race_lives = clamped
+	if net.connected:
+		net.set_lobby_rules(net.seed_value, net.difficulty, net.team_mode, race_lives)
 	_refresh_lobby_ui()
 
 func _toggle_role() -> void:
@@ -353,14 +373,14 @@ func _reroll() -> void:
 		return
 	race_seed = _new_seed()
 	if net.connected:
-		net.set_lobby_rules(race_seed, net.difficulty, net.team_mode)
+		net.set_lobby_rules(race_seed, net.difficulty, net.team_mode, net.lives_limit)
 	_refresh_lobby_ui()
 
 func _start_practice(difficulty: int) -> void:
 	practice_run = true
 	race_difficulty = difficulty
 	race_seed = _new_seed()
-	_begin_local_race(race_seed, race_difficulty, race_team_mode)
+	_begin_local_race(race_seed, race_difficulty, race_team_mode, race_lives)
 
 func _start_lobby_race() -> void:
 	if not net.connected:
@@ -372,20 +392,24 @@ func _start_lobby_race() -> void:
 	practice_run = false
 	net.start_race()
 
-func _on_race_started(seed_value: int, difficulty: int, is_team_mode: bool) -> void:
+func _on_race_started(seed_value: int, difficulty: int, is_team_mode: bool, lives_limit: int = 0) -> void:
 	practice_run = false
-	_begin_local_race(seed_value, difficulty, is_team_mode)
+	_begin_local_race(seed_value, difficulty, is_team_mode, lives_limit)
 
-func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = false) -> void:
+func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = false, lives_limit: int = 0) -> void:
 	race_seed = seed_value
 	race_difficulty = difficulty
 	race_team_mode = is_team_mode
+	race_lives = clampi(lives_limit, 0, 99)
 	race_active = true
 	race_scene_seen = false
 	local_finished = false
 	local_finish_time = 0.0
 	local_forfeited = false
 	local_forfeit_depth = 0.0
+	local_conceded = false
+	local_concede_time = 0.0
+	local_concede_checkpoint = 0.0
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
@@ -488,7 +512,7 @@ func _update_race(delta: float) -> void:
 		return
 
 	# Check finish BEFORE checking lethal damage so clipping the finish zone wins immediately even if the player dies on landing!
-	if not local_finished and local_role == "climber" and not local_forfeited and world.has_method("check_finish") and world.check_finish(climber.global_position):
+	if not local_finished and not local_conceded and local_role == "climber" and not local_forfeited and world.has_method("check_finish") and world.check_finish(climber.global_position):
 		_on_local_finish()
 	if showing_results:
 		_sync_and_draw_ghosts(delta, climber)
@@ -548,6 +572,8 @@ func _compute_live_rankings() -> Dictionary:
 			seen_ids[int(pid)] = true
 		for pid in net.remote_states.keys():
 			seen_ids[int(pid)] = true
+		for pid in net.conceded.keys():
+			seen_ids[int(pid)] = true
 	seen_ids[my_id] = true
 
 	var racers: Array = []
@@ -564,17 +590,28 @@ func _compute_live_rankings() -> Dictionary:
 		var is_fin := finished_map.has(pid)
 		var fin_time := float(finished_map[pid]["time"]) if is_fin else 0.0
 		var is_forfeit: bool = bool(net.forfeited.has(pid)) or (is_local and local_forfeited)
+		var has_concede_rec: bool = bool(net.conceded.has(pid))
+		var is_conceded: bool = has_concede_rec or (is_local and local_conceded)
+		var concede_time := 0.0
+		if has_concede_rec:
+			var crec: Dictionary = net.conceded[pid]
+			cp_depth = maxf(0.0, float(crec.get("checkpoint_depth", 0.0)))
+			concede_time = maxf(0.0, float(crec.get("time", 0.0)))
 		var is_spec_now := false
 
 		if is_local:
 			pname = net.local_name()
 			prole = local_role
 			pteam = local_team
-			cp_depth = local_checkpoint_depth
+			cp_depth = local_concede_checkpoint if local_conceded else local_checkpoint_depth
 			if local_finished:
 				is_fin = true
 				fin_time = local_finish_time
-			if is_forfeit:
+			if local_conceded:
+				is_conceded = true
+				concede_time = local_concede_time
+				depth = local_concede_checkpoint
+			elif is_forfeit:
 				depth = local_forfeit_depth
 			elif Game.climber and is_instance_valid(Game.climber) and not spectating:
 				depth = maxf(0.0, -Game.climber.global_position.y)
@@ -586,20 +623,26 @@ func _compute_live_rankings() -> Dictionary:
 			prole = String(meta.get("role", st.get("role", "climber")))
 			pteam = int(meta.get("team", st.get("team", 0)))
 			depth = maxf(0.0, float(st.get("depth", 0.0)))
-			cp_depth = maxf(0.0, float(st.get("checkpoint_depth", 0.0)))
+			if not has_concede_rec:
+				cp_depth = maxf(0.0, float(st.get("checkpoint_depth", 0.0)))
 			if bool(st.get("finished", false)) and not is_fin:
 				is_fin = true
 				fin_time = float(st.get("time", 0.0))
+			if bool(st.get("conceded", false)) and not is_conceded:
+				is_conceded = true
+				concede_time = maxf(0.0, float(st.get("concede_time", 0.0)))
 			if bool(st.get("forfeited", false)):
 				is_forfeit = true
 			if net.forfeited.has(pid):
 				depth = float(net.forfeited[pid])
+			if is_conceded:
+				depth = cp_depth
 			is_spec_now = bool(st.get("spectating", false))
 
 		if prole == "spectator":
 			spectator_count += 1
 			continue
-		if is_fin and is_spec_now:
+		if (is_fin or is_conceded) and is_spec_now:
 			spectator_count += 1
 
 		racers.append({
@@ -610,12 +653,18 @@ func _compute_live_rankings() -> Dictionary:
 			"checkpoint_depth": cp_depth,
 			"finished": is_fin,
 			"time": fin_time,
+			"conceded": is_conceded,
+			"concede_time": concede_time,
 			"forfeited": is_forfeit,
 			"local": is_local,
 			"points": 0,
 		})
 
-	# Sort racers: Finished (time asc) -> Active climbers (depth desc) -> Forfeited (depth desc).
+	# Sort racers:
+	# 1. Finished racers (time asc)
+	# 2. Active climbers (ranked by live depth) & Out-of-lives conceded racers (ranked by checkpoint_depth);
+	#    ties between conceded racers at the same checkpoint are broken by longest survival time (concede_time desc).
+	# 3. Manually surrendered racers (forfeit depth desc).
 	racers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var a_fin := bool(a["finished"])
 		var b_fin := bool(b["finished"])
@@ -627,8 +676,22 @@ func _compute_live_rankings() -> Dictionary:
 		var b_ff := bool(b["forfeited"])
 		if a_ff != b_ff:
 			return not a_ff
-		if absf(float(a["depth"]) - float(b["depth"])) > 0.01:
-			return float(a["depth"]) > float(b["depth"])
+		if a_ff and b_ff:
+			if absf(float(a["depth"]) - float(b["depth"])) > 0.01:
+				return float(a["depth"]) > float(b["depth"])
+			return int(a["id"]) < int(b["id"])
+		var a_con := bool(a["conceded"])
+		var b_con := bool(b["conceded"])
+		var a_rank_d := float(a["checkpoint_depth"]) if a_con else float(a["depth"])
+		var b_rank_d := float(b["checkpoint_depth"]) if b_con else float(b["depth"])
+		if absf(a_rank_d - b_rank_d) > 0.5:
+			return a_rank_d > b_rank_d
+		if a_con and b_con:
+			if absf(float(a["concede_time"]) - float(b["concede_time"])) > 0.001:
+				return float(a["concede_time"]) > float(b["concede_time"])
+			return int(a["id"]) < int(b["id"])
+		if a_con != b_con:
+			return not a_con
 		return int(a["id"]) < int(b["id"])
 	)
 
@@ -675,8 +738,9 @@ func _hud_text(prefix: String) -> String:
 				break
 
 	var time_str: String = ui.format_time(race_time)
-	var line := "ASH RACE  %s  seed %d\n%s   depth %dm   place %s   falls %d" % [
-		gen.difficulty_name(race_difficulty), race_seed, time_str, int(depth), place_str, deaths
+	var stat_str: String = ("lives %d/%d" % [maxi(0, race_lives - deaths), race_lives]) if race_lives > 0 else ("falls %d" % deaths)
+	var line := "ASH RACE  %s  seed %d\n%s   depth %dm   place %s   %s" % [
+		gen.difficulty_name(race_difficulty), race_seed, time_str, int(depth), place_str, stat_str
 	]
 	if race_team_mode:
 		var ts: Array = ranking["team_scores"]
@@ -685,6 +749,8 @@ func _hud_text(prefix: String) -> String:
 		line += "\n" + prefix
 	if local_finished:
 		line += "\nFinished in %s" % ui.format_time(local_finish_time)
+	elif local_conceded:
+		line += "\nOut of lives at %dm checkpoint (%s)" % [int(local_concede_checkpoint), ui.format_time(local_concede_time)]
 	return line
 
 func _update_scorecard(delta: float) -> void:
@@ -703,7 +769,8 @@ func _update_scorecard(delta: float) -> void:
 	var ranking := _compute_live_rankings()
 	var racers: Array = ranking["racers"]
 	var spec_count := int(ranking["spectator_count"])
-	var title := "ASH RACE  •  %s  •  %s" % [gen.difficulty_name(race_difficulty), ui.format_time(race_time)]
+	var lives_tag := ("  •  %d Lives" % race_lives) if race_lives > 0 else ""
+	var title := "ASH RACE  •  %s%s  •  %s" % [gen.difficulty_name(race_difficulty), lives_tag, ui.format_time(race_time)]
 	var team_banner := ""
 	if race_team_mode:
 		var ts: Array = ranking["team_scores"]
@@ -720,6 +787,8 @@ func _update_scorecard(delta: float) -> void:
 		var right := ""
 		if bool(r["finished"]):
 			right = "FINISHED %s" % ui.format_time(float(r["time"]))
+		elif bool(r["conceded"]):
+			right = "OUT (%s)" % ui.format_time(float(r["concede_time"]))
 		elif bool(r["forfeited"]):
 			right = "FORFEIT (%dm)" % int(float(r["depth"]))
 		else:
@@ -727,9 +796,11 @@ func _update_scorecard(delta: float) -> void:
 		var cp_d := int(float(r["checkpoint_depth"]))
 		var cp_text := "%dm" % cp_d
 		var col: Color = Color(1.0, 0.94, 0.62) if is_loc else (TEAM_COLORS[rteam] if race_team_mode else Color(0.90, 0.85, 0.78))
-		var cp_col := Color(0.60, 0.56, 0.54) if bool(r["forfeited"]) else Color(0.74, 0.90, 0.92)
+		var cp_col := Color(0.60, 0.56, 0.54) if bool(r["forfeited"]) else (Color(1.0, 0.72, 0.66) if bool(r["conceded"]) else Color(0.74, 0.90, 0.92))
 		if bool(r["forfeited"]):
 			col = Color(0.60, 0.56, 0.54)
+		elif bool(r["conceded"]) and not is_loc:
+			col = Color(0.95, 0.56, 0.52)
 		elif bool(r["finished"]) and not is_loc:
 			col = Color(0.75, 0.98, 0.78)
 		rows.append({
@@ -760,12 +831,13 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 			yaw = climber.global_rotation.y
 			if not local_forfeited:
 				depth = maxf(0.0, -climber.global_position.y)
-		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, local_checkpoint_depth)
+		var cp_send := local_concede_checkpoint if local_conceded else local_checkpoint_depth
+		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, cp_send, local_conceded, local_concede_time)
 
 	for peer_id in net.remote_states.keys():
 		var pid := int(peer_id)
 		var state: Dictionary = net.remote_states[peer_id]
-		var is_peer_hidden := String(state.get("role", "climber")) == "spectator" or bool(state.get("spectating", false)) or bool(state.get("forfeited", false))
+		var is_peer_hidden := String(state.get("role", "climber")) == "spectator" or bool(state.get("spectating", false)) or bool(state.get("forfeited", false)) or bool(state.get("conceded", false)) or bool(net.conceded.has(pid))
 		var ghost: Node3D = ghosts.get(pid)
 		if is_peer_hidden:
 			if ghost and is_instance_valid(ghost):
@@ -930,7 +1002,7 @@ func _ensure_pause_surrender_button() -> void:
 	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
 	if pause_ui == null or not is_instance_valid(pause_ui):
 		return
-	var can_surrender := race_active and local_role == "climber" and not spectating and not local_finished and not local_forfeited
+	var can_surrender := race_active and local_role == "climber" and not spectating and not local_finished and not local_forfeited and not local_conceded
 	var vbox := pause_ui.find_child("VBoxContainer", true, false)
 	if vbox == null:
 		return
@@ -957,7 +1029,7 @@ func _ensure_pause_surrender_button() -> void:
 	_surrender_button = btn
 
 func _surrender_race() -> void:
-	if not race_active or local_finished or local_forfeited or spectating:
+	if not race_active or local_finished or local_forfeited or local_conceded or spectating:
 		return
 	var start_pos := Vector3(0.0, 20.0, 0.0)
 	var start_yaw := 0.0
@@ -984,7 +1056,10 @@ func _on_results_spectate() -> void:
 		return
 	var start_pos := Vector3(0.0, -100.0, 0.0)
 	var start_yaw := 0.0
-	if Game.climber and is_instance_valid(Game.climber):
+	var world := get_tree().current_scene
+	if local_conceded and world and world.get("last_checkpoint") != null:
+		start_pos = Vector3(world.last_checkpoint) + Vector3(0.0, 5.0, 0.0)
+	elif Game.climber and is_instance_valid(Game.climber):
 		start_pos = Game.climber.global_position + Vector3(0.0, 5.0, 0.0)
 		start_yaw = Game.climber.global_rotation.y
 	_enter_spectate_mode(start_pos, start_yaw)
@@ -1033,8 +1108,16 @@ func _on_player_finished_announce(_peer_id: int, player_name: String, place: int
 		msg = "%s finished %s in %s" % [player_name, place_str, time_str]
 	ui.show_finish_announcement(msg, col)
 
+func _on_player_conceded_announce(_peer_id: int, player_name: String, checkpoint_depth: float, survival_time: float, team: int) -> void:
+	if not race_active:
+		return
+	var time_str: String = ui.format_time(survival_time)
+	var tag := (" [%s]" % TEAM_NAMES[team % 2]) if race_team_mode else ""
+	var msg := "%s%s ran out of lives at %dm checkpoint (survived %s)" % [player_name, tag, int(checkpoint_depth), time_str]
+	ui.show_finish_announcement(msg, Color(1.0, 0.48, 0.44, 1.0))
+
 func _on_local_finish() -> void:
-	if local_finished or countdown > 0.0 or local_role != "climber" or local_forfeited:
+	if local_finished or local_conceded or countdown > 0.0 or local_role != "climber" or local_forfeited:
 		return
 	local_finished = true
 	showing_results = true
@@ -1051,29 +1134,80 @@ func _on_local_finish() -> void:
 		net.report_finish(local_finish_time)
 	_refresh_results()
 
+func _on_local_concede() -> void:
+	if local_conceded or local_finished or local_forfeited or local_role != "climber":
+		return
+	local_conceded = true
+	local_concede_time = race_time
+	local_concede_checkpoint = local_checkpoint_depth
+	showing_results = true
+	var climber = Game.climber
+	if climber and is_instance_valid(climber):
+		climber.velocity = Vector3.ZERO
+		climber.health = maxf(float(climber.health), 1.0)
+		climber.lethalDamageHandled = false
+		climber.set_physics_process(false)
+		climber.set_process(false)
+		if climber.hud:
+			climber.hud.unset_to_black()
+	if practice_run or not net.connected:
+		net.conceded[1] = {
+			"name": net.local_name(),
+			"checkpoint_depth": local_concede_checkpoint,
+			"time": local_concede_time,
+			"team": local_team,
+		}
+		_on_player_conceded_announce(1, net.local_name(), local_concede_checkpoint, local_concede_time, local_team)
+	else:
+		net.report_concede(local_concede_checkpoint, local_concede_time)
+	_refresh_results()
+
 func _refresh_results() -> void:
 	if not race_active or not showing_results:
 		return
 	var ranking := _compute_live_rankings()
-	var lines: PackedStringArray = ["Race results"]
+	var racers: Array = ranking["racers"]
+	var heading := "OUT OF LIVES" if local_conceded else "RACE FINISHED"
+	var lines: PackedStringArray = []
+	if local_conceded:
+		lines.append("You ran out of lives (%d/%d) and conceded at the %dm checkpoint (survived %s)." % [
+			deaths, race_lives, int(local_concede_checkpoint), ui.format_time(local_concede_time)
+		])
+	elif local_finished:
+		lines.append("You reached the bottom goal in %s!" % ui.format_time(local_finish_time))
+	else:
+		lines.append("Race standings")
 	if race_team_mode:
 		var ts: Array = ranking["team_scores"]
 		lines.append("Team Ember: %d pts  |  Team Ash: %d pts" % [int(ts[0]), int(ts[1])])
-	if net.standings.is_empty():
+	if racers.is_empty():
 		lines.append("Waiting for the other climbers...")
-	for i in net.standings.size():
-		var row: Dictionary = net.standings[i]
-		var tag := (" [%s]" % TEAM_NAMES[int(row.get("team", 0)) % 2]) if race_team_mode else ""
-		lines.append("%d. %s%s   %s" % [i + 1, String(row["name"]), tag, ui.format_time(float(row["time"]))])
-	ui.show_results("\n".join(lines))
+	for i in racers.size():
+		var r: Dictionary = racers[i]
+		var tag := (" [%s]" % TEAM_NAMES[int(r["team"]) % 2]) if race_team_mode else ""
+		var status_str := ""
+		if bool(r["finished"]):
+			status_str = "FINISHED %s" % ui.format_time(float(r["time"]))
+		elif bool(r["conceded"]):
+			status_str = "OUT @ %dm cp (survived %s)" % [int(float(r["checkpoint_depth"])), ui.format_time(float(r["concede_time"]))]
+		elif bool(r["forfeited"]):
+			status_str = "FORFEIT (%dm)" % int(float(r["depth"]))
+		else:
+			status_str = "climbing %dm (cp %dm)" % [int(float(r["depth"])), int(float(r["checkpoint_depth"]))]
+		var pts_str := ("  +%d" % int(r["points"])) if race_team_mode else ""
+		lines.append("%d. %s%s   %s%s" % [i + 1, String(r["name"]), tag, status_str, pts_str])
+	ui.show_results("\n".join(lines), heading)
 
 func _respawn() -> void:
 	var climber = Game.climber
 	var world = get_tree().current_scene
-	if respawning or climber == null or world == null or local_finished or spectating or local_forfeited:
+	if respawning or climber == null or world == null or local_finished or local_conceded or spectating or local_forfeited:
+		return
+	deaths += 1
+	if race_lives > 0 and deaths >= race_lives:
+		_on_local_concede()
 		return
 	respawning = true
-	deaths += 1
 	climber.velocity = Vector3.ZERO
 	if climber.hud:
 		climber.hud.set_to_black()
@@ -1111,13 +1245,16 @@ func _watch_race_scene() -> void:
 	if scene.name == "MainMenu" or path.ends_with("MainMenu.tscn") or scene.find_child("MainMenuUI", true, false):
 		_end_race_session()
 		return
-	_begin_local_race(race_seed, race_difficulty, race_team_mode)
+	_begin_local_race(race_seed, race_difficulty, race_team_mode, race_lives)
 
 func _end_race_session() -> void:
 	race_active = false
 	race_scene_seen = false
 	local_finished = false
 	local_forfeited = false
+	local_conceded = false
+	local_concede_time = 0.0
+	local_concede_checkpoint = 0.0
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
