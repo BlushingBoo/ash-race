@@ -11,11 +11,13 @@ This repository contains only the mod. It does not include Idols of Ash. You nee
 - Direct lobbies on port `24567`, for the same network or a forwarded port
 - A solo practice race
 - Three difficulties:
-  - **Ash**: about 2500 m, Normal balance, 2 centipedes
-  - **Nightmare**: about 4000 m, Nightmare balance, 4 centipedes, fewer checkpoints
-  - **Cinder**: about 6000 m, Unleashed balance, 5 centipedes, half as many checkpoints per distance
+  - **Ash**: about 2500 m, Normal balance, 2 centipedes (500 m, 1500 m)
+  - **Nightmare**: about 4000 m, Nightmare balance, 4 centipedes (500 m, 1500 m, 2500 m, 3500 m), fewer checkpoints
+  - **Cinder**: about 6000 m, Unleashed balance, 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m), half as many checkpoints per distance
+- **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**) and team selection (**Ember** / **Ash**)
+- Live depth-based placements, a **Hold-Tab** scorecard with team scores & spectator count, top-center finisher announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish **Spectate**) with through-terrain climber nameplates
 - Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
-- Falling or dying returns you to the last ledge you stood on. The clock keeps running.
+- Falling or dying returns you to the last ledge you stood on and respawns health pickups. The clock keeps running.
 
 The generated shaft is built by the mod. It is separate from the authored campaign maps. Each race is a closed cavern: the outer wall is a ring of long faces, and the descent inside is built from larger structures that stay attached to that wall.
 

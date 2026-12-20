@@ -2,6 +2,8 @@ extends Node
 
 const MOD_DIR := "user://ash_race/"
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const TEAM_NAMES := ["Ember", "Ash"]
+const TEAM_COLORS := [Color(1.0, 0.56, 0.34), Color(0.55, 0.80, 1.0)]
 
 var gen
 var net
@@ -20,13 +22,29 @@ var race_scene_seen := false
 var practice_run := false
 var race_seed := 1
 var race_difficulty := 1
+var race_team_mode := false
+var local_role := "climber"
+var local_team := 0
+
 var race_time := 0.0
 var countdown := 0.0
 var local_finished := false
 var local_finish_time := 0.0
+var local_forfeited := false
+var local_forfeit_depth := 0.0
+var spectating := false
+var showing_results := false
 var deaths := 0
 var respawning := false
 var sync_accum := 0.0
+var scorecard_accum := 0.0
+
+var spectate_camera: Camera3D = null
+var spectate_yaw := 0.0
+var spectate_pitch := -0.35
+var _last_heal_msg_seen := false
+var _surrender_button: Button = null
+
 var ghosts: Dictionary = {}
 var log_lines: PackedStringArray = []
 
@@ -51,6 +69,7 @@ func _ready() -> void:
 	net.lobby_updated.connect(_refresh_lobby_ui)
 	net.race_started.connect(_on_race_started)
 	net.standings_updated.connect(_refresh_results)
+	net.player_finished.connect(_on_player_finished_announce)
 	net.net_error.connect(_on_net_error)
 	net.peer_left.connect(_drop_ghost)
 	mod_ready = true
@@ -66,8 +85,12 @@ func _connect_ui() -> void:
 	ui.practice.connect(_start_practice)
 	ui.reroll.connect(_reroll)
 	ui.cycle_difficulty.connect(_cycle_difficulty)
+	ui.toggle_team_mode.connect(_toggle_team_mode)
+	ui.toggle_role.connect(_toggle_role)
+	ui.toggle_team.connect(_toggle_team)
 	ui.start_race.connect(_start_lobby_race)
 	ui.leave_lobby.connect(_leave)
+	ui.spectate_requested.connect(_on_results_spectate)
 	ui.close_results.connect(_close_results)
 	ui.back_requested.connect(_close_submenu)
 
@@ -80,6 +103,16 @@ func _bind_steam_when_ready() -> void:
 		await get_tree().process_frame
 	_log("Steam is not active. Direct lobbies are still available.")
 
+func _input(event: InputEvent) -> void:
+	if not mod_ready or not race_active or not spectating:
+		return
+	if get_tree().paused or ui.menu_open() or _is_pause_menu_open():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var sens := 0.0024
+		spectate_yaw -= event.relative.x * sens
+		spectate_pitch = clampf(spectate_pitch - event.relative.y * sens, -1.52, 1.52)
+
 func _process(delta: float) -> void:
 	if not mod_ready:
 		return
@@ -88,10 +121,11 @@ func _process(delta: float) -> void:
 	_watch_race_scene()
 	if ui.menu_open() and not race_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if local_finished:
+	if showing_results:
 		_release_menu_input()
 	if not race_active:
 		return
+	_ensure_pause_surrender_button()
 	_update_race(delta)
 
 func _ensure_menu_button() -> void:
@@ -183,10 +217,10 @@ func _show_submenu(host: Node) -> void:
 			box.visible = false
 			hidden_menu_nodes.append(box)
 	ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-	ui.menu_panel.offset_left = -150
-	ui.menu_panel.offset_top = -150
-	ui.menu_panel.offset_right = 150
-	ui.menu_panel.offset_bottom = 150
+	ui.menu_panel.offset_left = -165
+	ui.menu_panel.offset_top = -175
+	ui.menu_panel.offset_right = 165
+	ui.menu_panel.offset_bottom = 175
 
 func _close_submenu() -> void:
 	ui.hide_all()
@@ -204,44 +238,75 @@ func _release_menu_input() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if ui.menu_panel.get_parent() != ui.hud_root:
 		ui.attach_menu(ui.hud_root)
-		ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-		ui.menu_panel.offset_left = -160
-		ui.menu_panel.offset_top = -120
-		ui.menu_panel.offset_right = 160
-		ui.menu_panel.offset_bottom = 120
+	ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+	ui.menu_panel.offset_left = -175
+	ui.menu_panel.offset_top = -140
+	ui.menu_panel.offset_right = 175
+	ui.menu_panel.offset_bottom = 140
 
 func _refresh_lobby_ui() -> void:
 	if race_active or not ui.menu_open():
 		return
+	var active_diff: int = race_difficulty if not net.connected else int(net.difficulty)
+	var active_seed: int = race_seed if not net.connected else int(net.seed_value)
+	var active_teams: bool = race_team_mode if not net.connected else bool(net.team_mode)
+	ui.update_lobby_controls(active_teams, local_role, local_team)
 	var lines: PackedStringArray = []
-	lines.append("Difficulty: %s" % gen.difficulty_name(race_difficulty if not net.connected else net.difficulty))
-	lines.append("Seed: %d" % (race_seed if not net.connected else net.seed_value))
+	lines.append("Difficulty: %s  |  Mode: %s" % [gen.difficulty_name(active_diff), "Teams" if active_teams else "Free-For-All"])
+	lines.append("Seed: %d" % active_seed)
 	if net.lobby_code != "":
 		lines.append("Code: %s" % net.lobby_code)
 	if net.players.is_empty():
+		lines.append("Your role: %s%s" % [
+			"Spectator" if local_role == "spectator" else "Climber",
+			(" (%s)" % TEAM_NAMES[local_team]) if (active_teams and local_role != "spectator") else ""
+		])
 		lines.append("No lobby yet. Host, join, or practice.")
 	else:
-		lines.append("Climbers:")
+		var climbers_list: PackedStringArray = []
+		var spectators_list: PackedStringArray = []
 		for peer_id in net.players.keys():
-			lines.append("  %s" % String(net.players[peer_id]))
-	lines.append("Steam lobbies use a 5-letter code. Direct lobbies use the host IP and port 24567.")
+			var pid := int(peer_id)
+			var meta: Dictionary = net.get_peer_meta(pid)
+			var pname := String(meta.get("name", net.players[peer_id]))
+			var prole := String(meta.get("role", "climber"))
+			var pteam := int(meta.get("team", 0))
+			if prole == "spectator":
+				spectators_list.append("  %s" % pname)
+			elif active_teams:
+				climbers_list.append("  %s [%s]" % [pname, TEAM_NAMES[pteam % 2]])
+			else:
+				climbers_list.append("  %s" % pname)
+		if not climbers_list.is_empty():
+			lines.append("Climbers:")
+			for cl in climbers_list:
+				lines.append(cl)
+		if not spectators_list.is_empty():
+			lines.append("Spectators:")
+			for sp in spectators_list:
+				lines.append(sp)
+	lines.append("Steam lobbies use a 5-letter code. Direct lobbies use host IP and port 24567.")
 	ui.show_menu(net.status, "\n".join(lines))
 
 func _host_steam(difficulty: int) -> void:
 	race_difficulty = difficulty
 	race_seed = _new_seed()
-	net.host_steam_lobby(_new_code(), race_seed, race_difficulty)
+	net.set_local_profile(local_role, local_team)
+	net.host_steam_lobby(_new_code(), race_seed, race_difficulty, race_team_mode)
 
 func _join_steam(code: String) -> void:
 	if code.length() != 5:
 		_on_net_error("Enter the 5-letter lobby code.")
 		return
+	net.set_local_profile(local_role, local_team)
 	net.join_steam_lobby(code)
 
 func _host_direct() -> void:
 	race_seed = _new_seed()
 	net.seed_value = race_seed
 	net.difficulty = race_difficulty
+	net.team_mode = race_team_mode
+	net.set_local_profile(local_role, local_team)
 	net.host_direct()
 	_refresh_lobby_ui()
 
@@ -249,6 +314,7 @@ func _join_direct(address: String) -> void:
 	if address == "":
 		_on_net_error("Enter the host IP address.")
 		return
+	net.set_local_profile(local_role, local_team)
 	net.join_direct(address)
 
 func _cycle_difficulty() -> void:
@@ -258,7 +324,26 @@ func _cycle_difficulty() -> void:
 	race_difficulty = (race_difficulty + 1) % 3
 	ui.set_difficulty(race_difficulty)
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, race_difficulty)
+		net.set_lobby_rules(net.seed_value, race_difficulty, net.team_mode)
+	_refresh_lobby_ui()
+
+func _toggle_team_mode() -> void:
+	if net.connected and not net.is_host:
+		_on_net_error("Only the host can switch Free-For-All / Teams.")
+		return
+	race_team_mode = not race_team_mode
+	if net.connected:
+		net.set_lobby_rules(net.seed_value, net.difficulty, race_team_mode)
+	_refresh_lobby_ui()
+
+func _toggle_role() -> void:
+	local_role = "spectator" if local_role == "climber" else "climber"
+	net.set_local_profile(local_role, local_team)
+	_refresh_lobby_ui()
+
+func _toggle_team() -> void:
+	local_team = 1 - local_team
+	net.set_local_profile(local_role, local_team)
 	_refresh_lobby_ui()
 
 func _reroll() -> void:
@@ -267,14 +352,14 @@ func _reroll() -> void:
 		return
 	race_seed = _new_seed()
 	if net.connected:
-		net.set_lobby_rules(race_seed, net.difficulty)
+		net.set_lobby_rules(race_seed, net.difficulty, net.team_mode)
 	_refresh_lobby_ui()
 
 func _start_practice(difficulty: int) -> void:
 	practice_run = true
 	race_difficulty = difficulty
 	race_seed = _new_seed()
-	_begin_local_race(race_seed, race_difficulty)
+	_begin_local_race(race_seed, race_difficulty, race_team_mode)
 
 func _start_lobby_race() -> void:
 	if not net.connected:
@@ -286,21 +371,28 @@ func _start_lobby_race() -> void:
 	practice_run = false
 	net.start_race()
 
-func _on_race_started(seed_value: int, difficulty: int) -> void:
+func _on_race_started(seed_value: int, difficulty: int, is_team_mode: bool) -> void:
 	practice_run = false
-	_begin_local_race(seed_value, difficulty)
+	_begin_local_race(seed_value, difficulty, is_team_mode)
 
-func _begin_local_race(seed_value: int, difficulty: int) -> void:
+func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = false) -> void:
 	race_seed = seed_value
 	race_difficulty = difficulty
+	race_team_mode = is_team_mode
 	race_active = true
 	race_scene_seen = false
 	local_finished = false
 	local_finish_time = 0.0
+	local_forfeited = false
+	local_forfeit_depth = 0.0
+	spectating = false
+	showing_results = false
 	deaths = 0
 	race_time = 0.0
 	countdown = 3.0
+	_last_heal_msg_seen = false
 	_clear_ghosts()
+	_clear_spectate_camera()
 	_apply_balance(difficulty)
 	var layout: Dictionary = gen.generate(seed_value, difficulty)
 	var world: Node3D = world_script.new()
@@ -312,7 +404,20 @@ func _begin_local_race(seed_value: int, difficulty: int) -> void:
 	ui.hide_all()
 	_restore_menu_nodes()
 	Game.request_hide_mouse_next_frame()
-	_log("Race start seed %d difficulty %s" % [seed_value, gen.difficulty_name(difficulty)])
+	if local_role == "spectator":
+		call_deferred("_enter_initial_spectator")
+	_log("Race start seed %d difficulty %s mode=%s role=%s" % [seed_value, gen.difficulty_name(difficulty), "Teams" if race_team_mode else "FFA", local_role])
+
+func _enter_initial_spectator() -> void:
+	if not race_active or local_role != "spectator":
+		return
+	var world := get_tree().current_scene
+	var start_pos := Vector3(0.0, 26.0, 0.0)
+	if world and world.get("layout") is Dictionary:
+		var sp: Vector3 = world.layout.get("spawn", Vector3.ZERO)
+		start_pos = sp + Vector3(0.0, 10.0, 0.0)
+	var yaw := atan2(-start_pos.x, -start_pos.z)
+	_enter_spectate_mode(start_pos, yaw)
 
 func _apply_balance(difficulty: int) -> void:
 	var source = Game.normal_balance_settings
@@ -340,26 +445,50 @@ func _apply_balance(difficulty: int) -> void:
 	Game.on_new_loaded_level()
 
 func _update_race(delta: float) -> void:
-	var climber = Game.climber
-	if climber == null or not is_instance_valid(climber):
-		return
-	climber.prevent_player_death = true
 	var world = get_tree().current_scene
 	if world == null or world.name != "AshRaceWorld":
 		return
+	var climber = Game.climber
+	if climber != null and is_instance_valid(climber):
+		climber.prevent_player_death = true
+		_intercept_heal_toast(climber)
+
 	if countdown > 0.0:
 		countdown -= delta
-		climber.global_position = world.layout["spawn"]
-		climber.velocity = Vector3.ZERO
+		if world.has_method("update_opening_lighting"):
+			world.update_opening_lighting(0.0)
+		if not spectating and climber != null and is_instance_valid(climber):
+			climber.global_position = world.layout["spawn"]
+			climber.velocity = Vector3.ZERO
+		if spectating:
+			_update_spectator_camera(delta)
+		_sync_and_draw_ghosts(delta, climber)
+		_update_scorecard(delta)
 		ui.show_hud(_hud_text("Hold  %0.1f" % max(countdown, 0.0)))
 		if countdown <= 0.0 and world.has_method("arm_finish"):
 			world.arm_finish()
 		return
 
+	if not get_tree().paused:
+		race_time += delta
+	if world.has_method("update_opening_lighting"):
+		world.update_opening_lighting(race_time)
+
+	# Spectate mode loop (pre-race spectator, surrendered climber, or post-finish spectator).
+	if spectating:
+		_update_spectator_camera(delta)
+		_sync_and_draw_ghosts(delta, climber)
+		_update_scorecard(delta)
+		ui.show_hud(_hud_text("SPECTATING"))
+		return
+
+	if climber == null or not is_instance_valid(climber):
+		return
+
 	# Check finish BEFORE checking lethal damage so clipping the finish zone wins immediately even if the player dies on landing!
-	if not local_finished and world.has_method("check_finish") and world.check_finish(climber.global_position):
+	if not local_finished and local_role == "climber" and not local_forfeited and world.has_method("check_finish") and world.check_finish(climber.global_position):
 		_on_local_finish()
-	if local_finished:
+	if showing_results:
 		_sync_and_draw_ghosts(delta, climber)
 		_refresh_results()
 		_release_menu_input()
@@ -373,36 +502,232 @@ func _update_race(delta: float) -> void:
 		_respawn()
 		return
 
-	race_time += delta
 	if world.has_method("update_checkpoints"):
 		world.update_checkpoints(delta, climber)
 
 	_sync_and_draw_ghosts(delta, climber)
+	_update_scorecard(delta)
 	ui.show_hud(_hud_text(""))
 
+func _intercept_heal_toast(climber: Node) -> void:
+	var hud_node: Node = climber.get("hud") if climber.get("hud") != null else climber.get_node_or_null("Hud")
+	if hud_node == null or not is_instance_valid(hud_node):
+		return
+	var healed_lbl := hud_node.get_node_or_null("HealedMessage")
+	if healed_lbl is CanvasItem:
+		var is_showing: bool = healed_lbl.visible and healed_lbl.modulate.a > 0.02
+		if is_showing:
+			healed_lbl.visible = false
+			healed_lbl.modulate.a = 0.0
+			if not _last_heal_msg_seen:
+				var txt := "A latent ember has rekindled some vitality"
+				if healed_lbl is Label and String(healed_lbl.text).strip_edges() != "":
+					txt = String(healed_lbl.text)
+				ui.show_toast(txt, Color(1.0, 0.86, 0.56, 1.0))
+				_last_heal_msg_seen = true
+		else:
+			_last_heal_msg_seen = false
+	var saved_lbl := hud_node.get_node_or_null("GameSavedMessage")
+	if saved_lbl is CanvasItem and saved_lbl.visible:
+		saved_lbl.visible = false
+		saved_lbl.modulate.a = 0.0
+
+func _compute_live_rankings() -> Dictionary:
+	var my_id := 1 if (practice_run or not net.connected) else multiplayer.get_unique_id()
+	var finished_map: Dictionary = {}
+	for row in net.standings:
+		finished_map[int(row["id"])] = row
+
+	var seen_ids: Dictionary = {}
+	if not practice_run and net.connected:
+		for pid in net.players.keys():
+			seen_ids[int(pid)] = true
+		for pid in net.player_meta.keys():
+			seen_ids[int(pid)] = true
+		for pid in net.remote_states.keys():
+			seen_ids[int(pid)] = true
+	seen_ids[my_id] = true
+
+	var racers: Array = []
+	var spectator_count := 0
+
+	for raw_pid in seen_ids.keys():
+		var pid := int(raw_pid)
+		var is_local := (pid == my_id)
+		var pname: String
+		var prole: String
+		var pteam: int
+		var depth := 0.0
+		var is_fin := finished_map.has(pid)
+		var fin_time := float(finished_map[pid]["time"]) if is_fin else 0.0
+		var is_forfeit: bool = bool(net.forfeited.has(pid)) or (is_local and local_forfeited)
+		var is_spec_now := false
+
+		if is_local:
+			pname = net.local_name()
+			prole = local_role
+			pteam = local_team
+			if local_finished:
+				is_fin = true
+				fin_time = local_finish_time
+			if is_forfeit:
+				depth = local_forfeit_depth
+			elif Game.climber and is_instance_valid(Game.climber) and not spectating:
+				depth = maxf(0.0, -Game.climber.global_position.y)
+			is_spec_now = spectating
+		else:
+			var meta: Dictionary = net.get_peer_meta(pid)
+			var st: Dictionary = net.remote_states.get(pid, {})
+			pname = String(meta.get("name", st.get("name", "Climber")))
+			prole = String(meta.get("role", st.get("role", "climber")))
+			pteam = int(meta.get("team", st.get("team", 0)))
+			depth = maxf(0.0, float(st.get("depth", 0.0)))
+			if bool(st.get("finished", false)) and not is_fin:
+				is_fin = true
+				fin_time = float(st.get("time", 0.0))
+			if bool(st.get("forfeited", false)):
+				is_forfeit = true
+			if net.forfeited.has(pid):
+				depth = float(net.forfeited[pid])
+			is_spec_now = bool(st.get("spectating", false))
+
+		if prole == "spectator":
+			spectator_count += 1
+			continue
+		if is_fin and is_spec_now:
+			spectator_count += 1
+
+		racers.append({
+			"id": pid,
+			"name": pname,
+			"team": pteam % 2,
+			"depth": depth,
+			"finished": is_fin,
+			"time": fin_time,
+			"forfeited": is_forfeit,
+			"local": is_local,
+			"points": 0,
+		})
+
+	# Sort racers: Finished (time asc) -> Active climbers (depth desc) -> Forfeited (depth desc).
+	racers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_fin := bool(a["finished"])
+		var b_fin := bool(b["finished"])
+		if a_fin != b_fin:
+			return a_fin
+		if a_fin and b_fin:
+			return float(a["time"]) < float(b["time"])
+		var a_ff := bool(a["forfeited"])
+		var b_ff := bool(b["forfeited"])
+		if a_ff != b_ff:
+			return not a_ff
+		if absf(float(a["depth"]) - float(b["depth"])) > 0.01:
+			return float(a["depth"]) > float(b["depth"])
+		return int(a["id"]) < int(b["id"])
+	)
+
+	# Team scoring:
+	# Each racer earns 100 pts * (# of enemy team racers behind them).
+	# First racer to reach the finish earns +50 tiebreaker pts for their team!
+	var team_scores := [0, 0]
+	var first_finisher_team := -1
+	if race_team_mode:
+		for i in racers.size():
+			var my_team := int(racers[i]["team"])
+			var enemies_behind := 0
+			for j in range(i + 1, racers.size()):
+				if int(racers[j]["team"]) != my_team:
+					enemies_behind += 1
+			var pts := enemies_behind * 100
+			if i == 0 and bool(racers[i]["finished"]):
+				pts += 50
+				first_finisher_team = my_team
+			racers[i]["points"] = pts
+			team_scores[my_team] += pts
+
+	return {
+		"racers": racers,
+		"spectator_count": spectator_count,
+		"team_scores": team_scores,
+		"first_finisher_team": first_finisher_team,
+	}
+
 func _hud_text(prefix: String) -> String:
-	var climber = Game.climber
 	var depth := 0.0
-	if climber:
-		depth = max(0.0, -climber.global_position.y)
-	var place := _local_place()
-	var line := "ASH RACE  %s  seed %d\n%0.2fs   depth %dm   place %s   falls %d" % [
-		gen.difficulty_name(race_difficulty), race_seed, race_time, int(depth), place, deaths
+	if spectating and spectate_camera and is_instance_valid(spectate_camera):
+		depth = maxf(0.0, -spectate_camera.global_position.y)
+	elif Game.climber and is_instance_valid(Game.climber):
+		depth = maxf(0.0, -Game.climber.global_position.y)
+
+	var ranking := _compute_live_rankings()
+	var racers: Array = ranking["racers"]
+	var place_str := "-"
+	if local_role == "climber":
+		for i in racers.size():
+			if bool(racers[i]["local"]):
+				place_str = "%s/%d" % [ui.ordinal(i + 1), racers.size()]
+				break
+
+	var time_str: String = ui.format_time(race_time)
+	var line := "ASH RACE  %s  seed %d\n%s   depth %dm   place %s   falls %d" % [
+		gen.difficulty_name(race_difficulty), race_seed, time_str, int(depth), place_str, deaths
 	]
+	if race_team_mode:
+		var ts: Array = ranking["team_scores"]
+		line += "\nTeams: Ember %d  -  Ash %d" % [int(ts[0]), int(ts[1])]
 	if prefix != "":
 		line += "\n" + prefix
 	if local_finished:
-		line += "\nFinished in %0.2fs" % local_finish_time
+		line += "\nFinished in %s" % ui.format_time(local_finish_time)
 	return line
 
-func _local_place() -> String:
-	if net.standings.is_empty():
-		return "-"
-	var my_id := 1 if practice_run or not net.connected else multiplayer.get_unique_id()
-	for i in net.standings.size():
-		if int(net.standings[i]["id"]) == my_id:
-			return str(i + 1)
-	return str(net.standings.size() + 1)
+func _update_scorecard(delta: float) -> void:
+	if ui.menu_open():
+		ui.set_scorecard(false)
+		return
+	var tab_held := Input.is_key_pressed(KEY_TAB)
+	if not tab_held:
+		ui.set_scorecard(false)
+		return
+	scorecard_accum += delta
+	if scorecard_accum < 0.08 and ui.scorecard_panel.visible:
+		return
+	scorecard_accum = 0.0
+
+	var ranking := _compute_live_rankings()
+	var racers: Array = ranking["racers"]
+	var spec_count := int(ranking["spectator_count"])
+	var title := "ASH RACE  •  %s  •  %s" % [gen.difficulty_name(race_difficulty), ui.format_time(race_time)]
+	var team_banner := ""
+	if race_team_mode:
+		var ts: Array = ranking["team_scores"]
+		team_banner = "Team Ember: %d pts   |   Team Ash: %d pts" % [int(ts[0]), int(ts[1])]
+
+	var rows: Array = []
+	for i in racers.size():
+		var r: Dictionary = racers[i]
+		var is_loc := bool(r["local"])
+		var rteam := int(r["team"])
+		var prefix := "▶ " if is_loc else "  "
+		var team_tag := (" [%s]" % TEAM_NAMES[rteam]) if race_team_mode else ""
+		var left := "%s%d. %s%s" % [prefix, i + 1, String(r["name"]), team_tag]
+		var right := ""
+		if bool(r["finished"]):
+			right = "FINISHED %s" % ui.format_time(float(r["time"]))
+		elif bool(r["forfeited"]):
+			right = "FORFEIT (%dm)" % int(float(r["depth"]))
+		else:
+			right = "%dm" % int(float(r["depth"]))
+		if race_team_mode:
+			right += "   +%d" % int(r["points"])
+		var col: Color = Color(1.0, 0.94, 0.62) if is_loc else (TEAM_COLORS[rteam] if race_team_mode else Color(0.90, 0.85, 0.78))
+		if bool(r["forfeited"]):
+			col = Color(0.60, 0.56, 0.54)
+		elif bool(r["finished"]) and not is_loc:
+			col = Color(0.75, 0.98, 0.78)
+		rows.append({"left": left, "right": right, "color": col})
+
+	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count)
 
 func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 	if practice_run or not net.connected:
@@ -410,18 +735,40 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 	sync_accum += delta
 	if sync_accum >= 0.08:
 		sync_accum = 0.0
-		net.send_state(climber.global_position, climber.global_rotation.y, -climber.global_position.y, local_finished, local_finish_time)
+		var pos := Vector3.ZERO
+		var yaw := 0.0
+		var depth := local_forfeit_depth if local_forfeited else 0.0
+		if spectating and spectate_camera and is_instance_valid(spectate_camera):
+			pos = spectate_camera.global_position
+			yaw = spectate_yaw
+		elif climber and is_instance_valid(climber):
+			pos = climber.global_position
+			yaw = climber.global_rotation.y
+			if not local_forfeited:
+				depth = maxf(0.0, -climber.global_position.y)
+		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited)
+
 	for peer_id in net.remote_states.keys():
+		var pid := int(peer_id)
 		var state: Dictionary = net.remote_states[peer_id]
-		var ghost: Node3D = ghosts.get(peer_id)
+		var is_peer_hidden := String(state.get("role", "climber")) == "spectator" or bool(state.get("spectating", false)) or bool(state.get("forfeited", false))
+		var ghost: Node3D = ghosts.get(pid)
+		if is_peer_hidden:
+			if ghost and is_instance_valid(ghost):
+				ghost.visible = false
+			continue
+		var pname := String(state.get("name", "Climber"))
+		var pteam := int(state.get("team", 0))
 		if ghost == null or not is_instance_valid(ghost):
-			ghost = _make_ghost(String(state.get("name", "Climber")))
-			ghosts[peer_id] = ghost
+			ghost = _make_ghost(pname, pteam)
+			ghosts[pid] = ghost
 			get_tree().current_scene.add_child(ghost)
+		ghost.visible = true
 		ghost.global_position = ghost.global_position.lerp(state["position"], 0.35)
 		ghost.rotation.y = float(state["yaw"])
+		_update_ghost_label(ghost, pname, float(state.get("depth", 0.0)), bool(state.get("finished", false)), pteam)
 
-func _make_ghost(player_name: String) -> Node3D:
+func _make_ghost(player_name: String, team: int = 0) -> Node3D:
 	var root := Node3D.new()
 	var mesh := MeshInstance3D.new()
 	var capsule := CapsuleMesh.new()
@@ -430,17 +777,38 @@ func _make_ghost(player_name: String) -> Node3D:
 	mesh.mesh = capsule
 	mesh.position.y = 0.75
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.75, 0.55, 0.32, 0.85)
+	var base_col: Color = TEAM_COLORS[team % 2] if race_team_mode else Color(0.75, 0.55, 0.32)
+	mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.85)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material_override = mat
 	root.add_child(mesh)
 	var label := Label3D.new()
+	label.name = "NameLabel"
 	label.text = player_name
-	label.position = Vector3(0.0, 1.8, 0.0)
+	label.position = Vector3(0.0, 2.0, 0.0)
 	label.font_size = 28
+	label.outline_size = 10
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	root.add_child(label)
 	return root
+
+func _update_ghost_label(ghost: Node3D, pname: String, depth: float, is_fin: bool, team: int) -> void:
+	var lbl := ghost.get_node_or_null("NameLabel")
+	if not (lbl is Label3D):
+		return
+	var team_prefix := ("[%s] " % TEAM_NAMES[team % 2]) if race_team_mode else ""
+	var col: Color = TEAM_COLORS[team % 2] if race_team_mode else Color(1.0, 0.94, 0.78)
+	lbl.modulate = col
+	if spectating:
+		lbl.no_depth_test = true
+		lbl.fixed_size = true
+		lbl.pixel_size = 0.0028
+		lbl.text = "%s%s\n%s" % [team_prefix, pname, "FINISHED" if is_fin else "%dm" % int(depth)]
+	else:
+		lbl.no_depth_test = false
+		lbl.fixed_size = false
+		lbl.pixel_size = 0.005
+		lbl.text = "%s%s" % [team_prefix, pname]
 
 func _drop_ghost(peer_id: int) -> void:
 	var ghost = ghosts.get(peer_id)
@@ -452,6 +820,162 @@ func _clear_ghosts() -> void:
 	for peer_id in ghosts.keys():
 		_drop_ghost(int(peer_id))
 	ghosts.clear()
+
+# --- Spectate Mode & Pause Menu Surrender ---
+
+func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
+	var world := get_tree().current_scene
+	if world == null or world.name != "AshRaceWorld":
+		return
+	spectating = true
+	showing_results = false
+	get_tree().paused = false
+	ui.menu_panel.visible = false
+	ui.results_box.visible = false
+
+	# Freeze & hide local climber without freeing it (so GameAudio / engine references stay valid).
+	var climber = Game.climber
+	if climber and is_instance_valid(climber):
+		climber.visible = false
+		climber.set_physics_process(false)
+		climber.set_process(false)
+		climber.set_process_input(false)
+		climber.set_process_unhandled_input(false)
+		if climber is CollisionObject3D:
+			climber.collision_layer = 0
+			climber.collision_mask = 0
+		var cam_node := climber.find_child("Camera3D", true, false)
+		if cam_node is Camera3D:
+			cam_node.current = false
+		var hud_node := climber.get_node_or_null("Hud")
+		if hud_node is CanvasLayer:
+			hud_node.visible = true
+			for hc in hud_node.get_children():
+				if hc is Control and hc.name != "PauseMenuUi":
+					hc.visible = false
+
+	_clear_spectate_camera()
+	spectate_camera = Camera3D.new()
+	spectate_camera.name = "AshRaceSpectatorCamera"
+	spectate_camera.far = 4500.0
+	spectate_camera.fov = 80.0
+	world.add_child(spectate_camera)
+	spectate_camera.global_position = start_pos
+	spectate_yaw = start_yaw
+	spectate_pitch = -0.35
+	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
+	spectate_camera.current = true
+
+	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  Tab scorecard  •  Esc menu")
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _clear_spectate_camera() -> void:
+	if spectate_camera and is_instance_valid(spectate_camera):
+		spectate_camera.queue_free()
+	spectate_camera = null
+	ui.set_spectator_hint(false)
+
+func _is_pause_menu_open() -> bool:
+	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	return pause_ui != null and is_instance_valid(pause_ui) and pause_ui.visible
+
+func _update_spectator_camera(delta: float) -> void:
+	if spectate_camera == null or not is_instance_valid(spectate_camera):
+		return
+	if get_tree().paused or ui.menu_open() or _is_pause_menu_open():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	if Game.climber and is_instance_valid(Game.climber):
+		var hud_node := Game.climber.get_node_or_null("Hud")
+		if hud_node is CanvasLayer:
+			for hc in hud_node.get_children():
+				if hc is Control and hc.name != "PauseMenuUi" and hc.visible:
+					hc.visible = false
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
+	var basis := spectate_camera.global_basis
+	var move := Vector3.ZERO
+	if Input.is_key_pressed(KEY_W):
+		move -= basis.z
+	if Input.is_key_pressed(KEY_S):
+		move += basis.z
+	if Input.is_key_pressed(KEY_D):
+		move += basis.x
+	if Input.is_key_pressed(KEY_A):
+		move -= basis.x
+	if Input.is_key_pressed(KEY_SPACE):
+		move += basis.y
+	if Input.is_key_pressed(KEY_CTRL):
+		move -= basis.y
+	if move.length_squared() > 0.0001:
+		var speed := 115.0 if Input.is_key_pressed(KEY_SHIFT) else 36.0
+		spectate_camera.global_position += move.normalized() * speed * delta
+
+func _ensure_pause_surrender_button() -> void:
+	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause_ui == null or not is_instance_valid(pause_ui):
+		return
+	var can_surrender := race_active and local_role == "climber" and not spectating and not local_finished and not local_forfeited
+	var vbox := pause_ui.find_child("VBoxContainer", true, false)
+	if vbox == null:
+		return
+	var existing := vbox.find_child("AshRaceSurrenderButton", true, false)
+	if existing is Button and is_instance_valid(existing):
+		_surrender_button = existing
+		_surrender_button.visible = can_surrender
+		return
+	if not can_surrender:
+		return
+	var btn := Button.new()
+	btn.name = "AshRaceSurrenderButton"
+	btn.text = "SURRENDER"
+	var resume := vbox.find_child("Resume", true, false)
+	if resume is Button:
+		btn.theme = resume.theme
+		var fsize: int = resume.get_theme_font_size("font_size")
+		if fsize > 0:
+			btn.add_theme_font_size_override("font_size", fsize)
+	btn.pressed.connect(_surrender_race)
+	vbox.add_child(btn)
+	if resume:
+		vbox.move_child(btn, mini(vbox.get_child_count() - 1, 2))
+	_surrender_button = btn
+
+func _surrender_race() -> void:
+	if not race_active or local_finished or local_forfeited or spectating:
+		return
+	var start_pos := Vector3(0.0, 20.0, 0.0)
+	var start_yaw := 0.0
+	if Game.climber and is_instance_valid(Game.climber):
+		start_pos = Game.climber.global_position + Vector3(0.0, 2.0, 0.0)
+		start_yaw = Game.climber.global_rotation.y
+		local_forfeit_depth = maxf(0.0, -Game.climber.global_position.y)
+	local_forfeited = true
+	net.report_forfeit(local_forfeit_depth)
+
+	# Close pause menu cleanly before entering free-cam spectate.
+	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause_ui and is_instance_valid(pause_ui):
+		if pause_ui.has_method("on_click_resume"):
+			pause_ui.on_click_resume()
+		else:
+			pause_ui.visible = false
+	get_tree().paused = false
+	ui.show_toast("You surrendered the race — now spectating", Color(0.95, 0.72, 0.52, 1.0))
+	_enter_spectate_mode(start_pos, start_yaw)
+
+func _on_results_spectate() -> void:
+	if not race_active:
+		return
+	var start_pos := Vector3(0.0, -100.0, 0.0)
+	var start_yaw := 0.0
+	if Game.climber and is_instance_valid(Game.climber):
+		start_pos = Game.climber.global_position + Vector3(0.0, 5.0, 0.0)
+		start_yaw = Game.climber.global_rotation.y
+	_enter_spectate_mode(start_pos, start_yaw)
+
+# --- Checkpoints, Finishes, & Results ---
 
 func _play_ember_pickup_sound() -> void:
 	if Game:
@@ -476,13 +1000,29 @@ func _on_checkpoint(_stand: Vector3) -> void:
 		climber.health = climber.healthMax
 		climber.lethalDamageHandled = false
 	_play_ember_pickup_sound()
-	if ui and ui.has_method("show_checkpoint_message"):
-		ui.show_checkpoint_message("These ashes will remember you")
+	if ui and ui.has_method("show_toast"):
+		ui.show_toast("These ashes will remember you", Color(0.90, 0.98, 0.96, 1.0))
+
+func _on_player_finished_announce(_peer_id: int, player_name: String, place: int, finish_time: float, team: int) -> void:
+	if not race_active:
+		return
+	var time_str: String = ui.format_time(finish_time)
+	var place_str: String = ui.ordinal(place)
+	var msg: String
+	var col := Color(1.0, 0.88, 0.55, 1.0)
+	if race_team_mode:
+		col = TEAM_COLORS[team % 2]
+		var bonus := " (+50 tiebreaker)" if place == 1 else ""
+		msg = "%s [%s] finished %s in %s%s" % [player_name, TEAM_NAMES[team % 2], place_str, time_str, bonus]
+	else:
+		msg = "%s finished %s in %s" % [player_name, place_str, time_str]
+	ui.show_finish_announcement(msg, col)
 
 func _on_local_finish() -> void:
-	if local_finished or countdown > 0.0:
+	if local_finished or countdown > 0.0 or local_role != "climber" or local_forfeited:
 		return
 	local_finished = true
+	showing_results = true
 	local_finish_time = race_time
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
@@ -490,26 +1030,32 @@ func _on_local_finish() -> void:
 		climber.lethalDamageHandled = false
 	_play_ember_pickup_sound()
 	if practice_run or not net.connected:
-		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time}]
+		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time, "team": local_team}]
+		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
 	_refresh_results()
 
 func _refresh_results() -> void:
-	if not race_active or not local_finished:
+	if not race_active or not showing_results:
 		return
+	var ranking := _compute_live_rankings()
 	var lines: PackedStringArray = ["Race results"]
+	if race_team_mode:
+		var ts: Array = ranking["team_scores"]
+		lines.append("Team Ember: %d pts  |  Team Ash: %d pts" % [int(ts[0]), int(ts[1])])
 	if net.standings.is_empty():
 		lines.append("Waiting for the other climbers...")
 	for i in net.standings.size():
 		var row: Dictionary = net.standings[i]
-		lines.append("%d. %s   %0.2fs" % [i + 1, String(row["name"]), float(row["time"])])
+		var tag := (" [%s]" % TEAM_NAMES[int(row.get("team", 0)) % 2]) if race_team_mode else ""
+		lines.append("%d. %s%s   %s" % [i + 1, String(row["name"]), tag, ui.format_time(float(row["time"]))])
 	ui.show_results("\n".join(lines))
 
 func _respawn() -> void:
 	var climber = Game.climber
 	var world = get_tree().current_scene
-	if respawning or climber == null or world == null or local_finished:
+	if respawning or climber == null or world == null or local_finished or spectating or local_forfeited:
 		return
 	respawning = true
 	deaths += 1
@@ -517,7 +1063,7 @@ func _respawn() -> void:
 	if climber.hud:
 		climber.hud.set_to_black()
 	await get_tree().create_timer(1.6).timeout
-	if not is_instance_valid(climber) or get_tree().current_scene != world:
+	if not is_instance_valid(climber) or get_tree().current_scene != world or spectating or local_forfeited:
 		respawning = false
 		return
 	climber.health = climber.healthMax
@@ -550,14 +1096,19 @@ func _watch_race_scene() -> void:
 	if scene.name == "MainMenu" or path.ends_with("MainMenu.tscn") or scene.find_child("MainMenuUI", true, false):
 		_end_race_session()
 		return
-	_begin_local_race(race_seed, race_difficulty)
+	_begin_local_race(race_seed, race_difficulty, race_team_mode)
 
 func _end_race_session() -> void:
 	race_active = false
 	race_scene_seen = false
 	local_finished = false
+	local_forfeited = false
+	spectating = false
+	showing_results = false
 	practice_run = false
 	menu_button = null
+	_clear_spectate_camera()
+	_clear_ghosts()
 	ui.hide_all()
 	_restore_menu_nodes()
 	if load_banner and is_instance_valid(load_banner):

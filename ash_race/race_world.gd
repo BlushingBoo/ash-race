@@ -9,6 +9,7 @@ const PYRELIGHT_SCENE := "res://Art/Pyrelight.tscn"
 const ALTAR_SCENE := "res://Art/Stone_03.glb"
 const DECK_SCENE := "res://Art/BlockoutMeshes/Structure_03_L.glb"
 const CHECKPOINT_DWELL_SECONDS := 0.5
+const OPENING_LIGHT_FADE_SECONDS := 60.0
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
@@ -23,6 +24,9 @@ var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _packed_cache: Dictionary = {}
+var _world_env: WorldEnvironment = null
+var _start_sun: DirectionalLight3D = null
+var _base_fog_density := 0.0017
 
 func build(p_layout: Dictionary) -> void:
 	layout = p_layout
@@ -98,6 +102,9 @@ func _post_physics_setup() -> void:
 	_validate_all_checkpoints()
 	_validate_all_pickups()
 	_snap_centipedes_to_surface()
+	# Prevent WorldEnvironment's 250m depth snap from fighting our 60-second timed fade.
+	if _world_env and _world_env.get("_all_dirlights_in_level") is Array:
+		_world_env._all_dirlights_in_level.clear()
 
 func arm_finish() -> void:
 	_finish_armed = true
@@ -237,17 +244,42 @@ func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
 	else:
 		centipede.global_position = dest
 
-# --- Dark Cavern Environment starting at 0m (matches campaign 250m+ darkness immediately!) ---
+# --- Opening Bright Surface Lighting fading smoothly over 60 seconds to 250m subterranean darkness ---
 
 func _add_environment() -> void:
+	_base_fog_density = float(layout["fog"])
 	var env: Node = load("res://scenes/world_environment.tscn").instantiate()
 	if env.get("dist_below_player_origin_dir_light_should_be_enabled") != null:
-		env.dist_below_player_origin_dir_light_should_be_enabled = 0.0
+		env.dist_below_player_origin_dir_light_should_be_enabled = 100000.0
 	add_child(env)
-	if env is WorldEnvironment and env.environment:
-		env.environment.fog_density = float(layout["fog"])
-		env.environment.background_color = Color(0.01, 0.009, 0.008)
-		env.environment.ambient_light_energy = 0.18
+	if env is WorldEnvironment:
+		_world_env = env
+		if _world_env.environment:
+			_world_env.environment = _world_env.environment.duplicate()
+
+	_start_sun = DirectionalLight3D.new()
+	_start_sun.name = "RaceOpeningSun"
+	_start_sun.light_color = Color(1.0, 0.99, 0.97)
+	_start_sun.light_energy = 0.52
+	_start_sun.rotation_degrees = Vector3(-84.14, 180.0, 126.92)
+	_start_sun.shadow_enabled = true
+	add_child(_start_sun)
+
+	update_opening_lighting(0.0)
+
+func update_opening_lighting(elapsed_race_time: float) -> void:
+	var t := clampf(elapsed_race_time / OPENING_LIGHT_FADE_SECONDS, 0.0, 1.0)
+	var s := t * t * (3.0 - 2.0 * t)
+	if _start_sun and is_instance_valid(_start_sun):
+		var sun_energy := lerpf(0.52, 0.0, s)
+		_start_sun.light_energy = sun_energy
+		_start_sun.visible = sun_energy > 0.002
+	if _world_env and is_instance_valid(_world_env) and _world_env.environment:
+		var e: Environment = _world_env.environment
+		e.background_color = Color(0.6645, 0.6645, 0.6645).lerp(Color(0.01, 0.009, 0.008), s)
+		e.ambient_light_color = Color(0.48, 0.48, 0.48).lerp(Color(0.33, 0.33, 0.33), s)
+		e.ambient_light_energy = lerpf(0.58, 0.18, s)
+		e.fog_density = lerpf(_base_fog_density * 0.55, _base_fog_density, s)
 
 func _add_closed_collision() -> void:
 	var radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))

@@ -1,13 +1,14 @@
 extends Node
 
 signal lobby_updated
-signal race_started(seed_value: int, difficulty: int)
+signal race_started(seed_value: int, difficulty: int, team_mode: bool)
 signal standings_updated
+signal player_finished(peer_id: int, player_name: String, place: int, finish_time: float, team: int)
 signal net_error(message: String)
 signal peer_left(peer_id: int)
 
 const DEFAULT_PORT := 24567
-const MAX_PLAYERS := 6
+const MAX_PLAYERS := 12
 
 var steam: Object = null
 var using_steam := false
@@ -17,13 +18,20 @@ var is_host := false
 var connected := false
 var seed_value: int = 1
 var difficulty: int = 1
-var players: Dictionary = {}
-var remote_states: Dictionary = {}
-var standings: Array = []
+var team_mode := false
+var local_role: String = "climber" # "climber" or "spectator"
+var local_team: int = 0            # 0 = Team Ember, 1 = Team Ash
+
+var players: Dictionary = {}       # peer_id -> display name (kept for compatibility)
+var player_meta: Dictionary = {}   # peer_id -> {"name": String, "role": String, "team": int}
+var remote_states: Dictionary = {} # peer_id -> latest state dict
+var standings: Array = []          # [{"id", "name", "time", "team"}]
+var forfeited: Dictionary = {}     # peer_id -> float (depth at surrender)
 var status: String = "Offline"
 
 var _pending_code: String = ""
 var _searching := false
+var _announced_finishers: Dictionary = {}
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -48,13 +56,27 @@ func pump() -> void:
 	if using_steam and steam and steam.has_method("run_callbacks"):
 		steam.run_callbacks()
 
-func host_steam_lobby(code: String, p_seed: int, p_difficulty: int) -> void:
+func set_local_profile(role: String, team: int) -> void:
+	local_role = "spectator" if role == "spectator" else "climber"
+	local_team = 1 if team == 1 else 0
+	if connected:
+		var my_id := multiplayer.get_unique_id()
+		player_meta[my_id] = {"name": _local_name(), "role": local_role, "team": local_team}
+		players[my_id] = _local_name()
+		if is_host:
+			rpc_roster.rpc(players, player_meta, seed_value, difficulty, team_mode)
+		else:
+			rpc_set_profile.rpc_id(1, local_role, local_team)
+	lobby_updated.emit()
+
+func host_steam_lobby(code: String, p_seed: int, p_difficulty: int, p_team_mode: bool = false) -> void:
 	if not using_steam:
 		net_error.emit("Steam is not available. Host a direct lobby instead.")
 		return
 	lobby_code = code
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
 	is_host = true
 	status = "Creating Steam lobby %s" % code
 	steam.createLobby(steam.LOBBY_TYPE_PUBLIC, MAX_PLAYERS)
@@ -107,49 +129,80 @@ func leave() -> void:
 	lobby_id = 0
 	_close_peer()
 	players.clear()
+	player_meta.clear()
 	remote_states.clear()
 	standings.clear()
+	forfeited.clear()
+	_announced_finishers.clear()
 	connected = false
 	is_host = false
 	status = "Offline"
 	lobby_updated.emit()
 
-func set_lobby_rules(p_seed: int, p_difficulty: int) -> void:
+func set_lobby_rules(p_seed: int, p_difficulty: int, p_team_mode: bool = team_mode) -> void:
 	if not is_host:
 		return
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
 	if lobby_id != 0 and steam:
 		steam.setLobbyData(lobby_id, "seed", str(seed_value))
 		steam.setLobbyData(lobby_id, "difficulty", str(difficulty))
+		steam.setLobbyData(lobby_id, "team_mode", "1" if team_mode else "0")
 	if connected:
-		rpc_rules.rpc(seed_value, difficulty)
+		rpc_rules.rpc(seed_value, difficulty, team_mode)
 	lobby_updated.emit()
 
 func start_race() -> void:
 	if not is_host or not connected:
 		return
 	standings.clear()
-	rpc_begin_race.rpc(seed_value, difficulty)
+	forfeited.clear()
+	remote_states.clear()
+	_announced_finishers.clear()
+	rpc_begin_race.rpc(seed_value, difficulty, team_mode, player_meta)
 
-func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float) -> void:
+func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false) -> void:
 	if not connected:
 		return
-	rpc_state.rpc(position, yaw, depth, finished, finish_time)
+	rpc_state.rpc(position, yaw, depth, finished, finish_time, is_spectating, is_forfeited)
 
 func report_finish(finish_time: float) -> void:
 	if not connected:
 		return
-	if is_host:
+	if is_host or multiplayer.get_unique_id() == 1:
 		_record_finish(multiplayer.get_unique_id(), _local_name(), finish_time)
 	else:
 		rpc_finish.rpc_id(1, finish_time)
 
+func report_forfeit(depth: float) -> void:
+	var my_id := multiplayer.get_unique_id() if connected else 1
+	forfeited[my_id] = depth
+	if not connected:
+		standings_updated.emit()
+		return
+	if is_host or my_id == 1:
+		rpc_forfeits.rpc(forfeited)
+		standings_updated.emit()
+	else:
+		rpc_forfeit.rpc_id(1, depth)
+
 func local_name() -> String:
 	return _local_name()
 
+func get_peer_meta(peer_id: int) -> Dictionary:
+	if player_meta.has(peer_id):
+		return player_meta[peer_id]
+	return {
+		"name": String(players.get(peer_id, "Climber")),
+		"role": "climber",
+		"team": 0,
+	}
+
 func _register_self() -> void:
-	players[multiplayer.get_unique_id()] = _local_name()
+	var my_id := multiplayer.get_unique_id()
+	players[my_id] = _local_name()
+	player_meta[my_id] = {"name": _local_name(), "role": local_role, "team": local_team}
 	lobby_updated.emit()
 
 func _local_name() -> String:
@@ -170,6 +223,7 @@ func _on_lobby_created(result: int, new_lobby_id: int) -> void:
 	steam.setLobbyData(lobby_id, "ash_code", lobby_code)
 	steam.setLobbyData(lobby_id, "seed", str(seed_value))
 	steam.setLobbyData(lobby_id, "difficulty", str(difficulty))
+	steam.setLobbyData(lobby_id, "team_mode", "1" if team_mode else "0")
 	steam.setLobbyData(lobby_id, "name", "Ash Race")
 	var peer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.create_host(0)
@@ -190,6 +244,7 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 	lobby_code = String(steam.getLobbyData(lobby_id, "ash_code"))
 	seed_value = int(steam.getLobbyData(lobby_id, "seed"))
 	difficulty = int(steam.getLobbyData(lobby_id, "difficulty"))
+	team_mode = String(steam.getLobbyData(lobby_id, "team_mode")) == "1"
 	if steam.getLobbyOwner(lobby_id) == steam.getSteamID():
 		return
 	var peer = ClassDB.instantiate("SteamMultiplayerPeer")
@@ -214,12 +269,14 @@ func _on_lobby_match_list(lobbies: Array) -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
 	if is_host:
-		rpc_welcome.rpc_id(peer_id, seed_value, difficulty, players)
+		rpc_welcome.rpc_id(peer_id, seed_value, difficulty, team_mode, players, player_meta)
 	lobby_updated.emit()
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	players.erase(peer_id)
+	player_meta.erase(peer_id)
 	remote_states.erase(peer_id)
+	forfeited.erase(peer_id)
 	peer_left.emit(peer_id)
 	lobby_updated.emit()
 
@@ -227,7 +284,7 @@ func _on_connected_to_server() -> void:
 	connected = true
 	status = "Connected"
 	_register_self()
-	rpc_hello.rpc_id(1, _local_name())
+	rpc_hello.rpc_id(1, _local_name(), local_role, local_team)
 	lobby_updated.emit()
 
 func _on_connection_failed() -> void:
@@ -246,60 +303,113 @@ func _record_finish(peer_id: int, player_name: String, finish_time: float) -> vo
 	for row in standings:
 		if int(row["id"]) == peer_id:
 			return
-	standings.append({"id": peer_id, "name": player_name, "time": finish_time})
+	var meta := get_peer_meta(peer_id)
+	if String(meta.get("role", "climber")) == "spectator":
+		return
+	if forfeited.has(peer_id):
+		return
+	standings.append({
+		"id": peer_id,
+		"name": player_name,
+		"time": finish_time,
+		"team": int(meta.get("team", 0)),
+	})
 	standings.sort_custom(func(a, b): return float(a["time"]) < float(b["time"]))
 	rpc_standings.rpc(standings)
-	standings_updated.emit()
+
+func _emit_new_finishers(rows: Array) -> void:
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var pid := int(row["id"])
+		if not _announced_finishers.has(pid):
+			_announced_finishers[pid] = true
+			player_finished.emit(pid, String(row["name"]), i + 1, float(row["time"]), int(row.get("team", 0)))
 
 @rpc("any_peer", "reliable")
-func rpc_hello(player_name: String) -> void:
+func rpc_hello(player_name: String, role: String, team: int) -> void:
 	if not is_host:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
-	players[peer_id] = player_name.substr(0, 24)
-	rpc_roster.rpc(players, seed_value, difficulty)
+	var clean_name := player_name.substr(0, 24)
+	var clean_role := "spectator" if role == "spectator" else "climber"
+	var clean_team := 1 if team == 1 else 0
+	players[peer_id] = clean_name
+	player_meta[peer_id] = {"name": clean_name, "role": clean_role, "team": clean_team}
+	rpc_roster.rpc(players, player_meta, seed_value, difficulty, team_mode)
+	lobby_updated.emit()
+
+@rpc("any_peer", "reliable")
+func rpc_set_profile(role: String, team: int) -> void:
+	if not is_host:
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	var pname := String(players.get(peer_id, "Climber"))
+	player_meta[peer_id] = {
+		"name": pname,
+		"role": "spectator" if role == "spectator" else "climber",
+		"team": 1 if team == 1 else 0,
+	}
+	rpc_roster.rpc(players, player_meta, seed_value, difficulty, team_mode)
 	lobby_updated.emit()
 
 @rpc("authority", "reliable")
-func rpc_welcome(p_seed: int, p_difficulty: int, roster: Dictionary) -> void:
+func rpc_welcome(p_seed: int, p_difficulty: int, p_team_mode: bool, roster: Dictionary, meta: Dictionary) -> void:
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
 	players = roster
-	players[multiplayer.get_unique_id()] = _local_name()
+	player_meta = meta
+	var my_id := multiplayer.get_unique_id()
+	players[my_id] = _local_name()
+	player_meta[my_id] = {"name": _local_name(), "role": local_role, "team": local_team}
 	lobby_updated.emit()
 
 @rpc("authority", "reliable", "call_local")
-func rpc_roster(roster: Dictionary, p_seed: int, p_difficulty: int) -> void:
+func rpc_roster(roster: Dictionary, meta: Dictionary, p_seed: int, p_difficulty: int, p_team_mode: bool) -> void:
 	players = roster
+	player_meta = meta
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
 	lobby_updated.emit()
 
 @rpc("authority", "reliable", "call_local")
-func rpc_rules(p_seed: int, p_difficulty: int) -> void:
+func rpc_rules(p_seed: int, p_difficulty: int, p_team_mode: bool) -> void:
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
 	lobby_updated.emit()
 
 @rpc("authority", "reliable", "call_local")
-func rpc_begin_race(p_seed: int, p_difficulty: int) -> void:
+func rpc_begin_race(p_seed: int, p_difficulty: int, p_team_mode: bool, meta: Dictionary) -> void:
 	seed_value = p_seed
 	difficulty = p_difficulty
+	team_mode = p_team_mode
+	if not meta.is_empty():
+		player_meta = meta
 	standings.clear()
-	race_started.emit(seed_value, difficulty)
+	forfeited.clear()
+	remote_states.clear()
+	_announced_finishers.clear()
+	race_started.emit(seed_value, difficulty, team_mode)
 
 @rpc("any_peer", "unreliable")
-func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float) -> void:
+func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool) -> void:
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id == 0:
 		return
+	var meta := get_peer_meta(peer_id)
 	remote_states[peer_id] = {
 		"position": position,
 		"yaw": yaw,
 		"depth": depth,
 		"finished": finished,
 		"time": finish_time,
-		"name": String(players.get(peer_id, "Climber")),
+		"name": String(meta.get("name", players.get(peer_id, "Climber"))),
+		"role": String(meta.get("role", "climber")),
+		"team": int(meta.get("team", 0)),
+		"spectating": is_spectating,
+		"forfeited": is_forfeited,
 	}
 
 @rpc("any_peer", "reliable")
@@ -312,4 +422,18 @@ func rpc_finish(finish_time: float) -> void:
 @rpc("authority", "reliable", "call_local")
 func rpc_standings(rows: Array) -> void:
 	standings = rows
+	_emit_new_finishers(rows)
+	standings_updated.emit()
+
+@rpc("any_peer", "reliable")
+func rpc_forfeit(depth: float) -> void:
+	if not is_host:
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	forfeited[peer_id] = depth
+	rpc_forfeits.rpc(forfeited)
+
+@rpc("authority", "reliable", "call_local")
+func rpc_forfeits(rows: Dictionary) -> void:
+	forfeited = rows
 	standings_updated.emit()

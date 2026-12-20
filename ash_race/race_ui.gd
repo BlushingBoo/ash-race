@@ -7,16 +7,36 @@ signal join_direct(address: String)
 signal practice(difficulty: int)
 signal reroll
 signal cycle_difficulty
+signal toggle_team_mode
+signal toggle_role
+signal toggle_team
 signal start_race
 signal leave_lobby
+signal spectate_requested
 signal close_results
 signal back_requested
 
 var hud_root: Control
 var hud: Label
-var checkpoint_toast: Label
+
+var toast_label: Label
 var _toast_timer := 0.0
 var _toast_duration := 4.0
+
+var finish_banner: PanelContainer
+var finish_banner_label: Label
+var _finish_banner_timer := 0.0
+var _finish_banner_duration := 5.5
+
+var spectator_hint: PanelContainer
+var spectator_hint_label: Label
+
+var scorecard_panel: PanelContainer
+var scorecard_title: Label
+var scorecard_teams: Label
+var scorecard_rows_box: VBoxContainer
+var scorecard_footer: Label
+
 var menu_panel: PanelContainer
 var lobby_box: VBoxContainer
 var results_box: VBoxContainer
@@ -24,11 +44,44 @@ var status: Label
 var body: Label
 var code_edit: LineEdit
 var ip_edit: LineEdit
+var mode_button: Button
+var role_button: Button
+var team_button: Button
 var results: Label
+
+var _bold_font: Font = null
+
+static func format_time(seconds: float) -> String:
+	var s := maxf(seconds, 0.0)
+	var total_cs := int(floor(s * 100.0 + 0.5))
+	var cs := total_cs % 100
+	var total_s := total_cs / 100
+	var sec := total_s % 60
+	var mins := (total_s / 60) % 60
+	var hrs := total_s / 3600
+	return "%02d:%02d:%02d.%02d" % [hrs, mins, sec, cs]
+
+static func ordinal(rank: int) -> String:
+	if rank <= 0:
+		return "-"
+	var mod100 := rank % 100
+	if mod100 >= 11 and mod100 <= 13:
+		return "%dth" % rank
+	match rank % 10:
+		1:
+			return "%dst" % rank
+		2:
+			return "%dnd" % rank
+		3:
+			return "%drd" % rank
+		_:
+			return "%dth" % rank
 
 func _ready() -> void:
 	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if ResourceLoader.exists("res://Fonts/Beholden/Beholden-Bold.ttf"):
+		_bold_font = load("res://Fonts/Beholden/Beholden-Bold.ttf")
 
 	hud_root = Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -39,30 +92,145 @@ func _ready() -> void:
 	hud.position = Vector2(10, 44)
 	hud.add_theme_font_size_override("font_size", 12)
 	hud.add_theme_color_override("font_color", Color(0.95, 0.86, 0.7))
+	hud.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	hud.add_theme_constant_override("shadow_offset_x", 1)
+	hud.add_theme_constant_override("shadow_offset_y", 1)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.visible = false
 	hud_root.add_child(hud)
 
-	checkpoint_toast = Label.new()
-	checkpoint_toast.position = Vector2(10, 90)
-	if ResourceLoader.exists("res://Fonts/Beholden/Beholden-Bold.ttf"):
-		checkpoint_toast.add_theme_font_override("font", load("res://Fonts/Beholden/Beholden-Bold.ttf"))
-	checkpoint_toast.add_theme_font_size_override("font_size", 13)
-	checkpoint_toast.add_theme_color_override("font_color", Color(0.90, 0.98, 0.96, 1.0))
-	checkpoint_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	checkpoint_toast.visible = false
-	hud_root.add_child(checkpoint_toast)
+	# Top-center finisher announcement banner.
+	finish_banner = PanelContainer.new()
+	finish_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	finish_banner.offset_left = -220
+	finish_banner.offset_top = 12
+	finish_banner.offset_right = 220
+	finish_banner.offset_bottom = 44
+	finish_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fb_style := StyleBoxFlat.new()
+	fb_style.bg_color = Color(0.06, 0.04, 0.025, 0.84)
+	fb_style.border_color = Color(0.92, 0.72, 0.34, 0.78)
+	fb_style.set_border_width_all(1)
+	fb_style.set_corner_radius_all(3)
+	fb_style.set_content_margin_all(6)
+	finish_banner.add_theme_stylebox_override("panel", fb_style)
+	finish_banner.visible = false
+	finish_banner_label = Label.new()
+	finish_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font:
+		finish_banner_label.add_theme_font_override("font", _bold_font)
+	finish_banner_label.add_theme_font_size_override("font_size", 13)
+	finish_banner_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.55))
+	finish_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	finish_banner.add_child(finish_banner_label)
+	hud_root.add_child(finish_banner)
 
+	# Unified centered notification toast for both checkpoint triggers AND ember health pickups.
+	toast_label = Label.new()
+	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_label.offset_left = -260
+	toast_label.offset_top = 56
+	toast_label.offset_right = 260
+	toast_label.offset_bottom = 86
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font:
+		toast_label.add_theme_font_override("font", _bold_font)
+	toast_label.add_theme_font_size_override("font_size", 14)
+	toast_label.add_theme_color_override("font_color", Color(0.90, 0.98, 0.96, 1.0))
+	toast_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	toast_label.add_theme_constant_override("shadow_offset_x", 1)
+	toast_label.add_theme_constant_override("shadow_offset_y", 1)
+	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_label.visible = false
+	hud_root.add_child(toast_label)
+
+	# Spectate controls hint bar along bottom center.
+	spectator_hint = PanelContainer.new()
+	spectator_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	spectator_hint.offset_left = -260
+	spectator_hint.offset_top = -36
+	spectator_hint.offset_right = 260
+	spectator_hint.offset_bottom = -10
+	spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh_style := StyleBoxFlat.new()
+	sh_style.bg_color = Color(0.04, 0.03, 0.025, 0.72)
+	sh_style.set_corner_radius_all(3)
+	sh_style.set_content_margin_all(4)
+	spectator_hint.add_theme_stylebox_override("panel", sh_style)
+	spectator_hint.visible = false
+	spectator_hint_label = Label.new()
+	spectator_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spectator_hint_label.add_theme_font_size_override("font_size", 11)
+	spectator_hint_label.add_theme_color_override("font_color", Color(0.92, 0.86, 0.76))
+	spectator_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spectator_hint.add_child(spectator_hint_label)
+	hud_root.add_child(spectator_hint)
+
+	# Hold-Tab semi-transparent centered scorecard overlay.
+	scorecard_panel = PanelContainer.new()
+	scorecard_panel.set_anchors_preset(Control.PRESET_CENTER)
+	scorecard_panel.offset_left = -215
+	scorecard_panel.offset_top = -140
+	scorecard_panel.offset_right = 215
+	scorecard_panel.offset_bottom = 140
+	scorecard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sc_style := StyleBoxFlat.new()
+	sc_style.bg_color = Color(0.035, 0.028, 0.022, 0.80)
+	sc_style.border_color = Color(0.78, 0.58, 0.32, 0.60)
+	sc_style.set_border_width_all(1)
+	sc_style.set_corner_radius_all(4)
+	sc_style.set_content_margin_all(10)
+	scorecard_panel.add_theme_stylebox_override("panel", sc_style)
+	scorecard_panel.visible = false
+
+	var sc_vbox := VBoxContainer.new()
+	sc_vbox.add_theme_constant_override("separation", 4)
+	sc_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scorecard_panel.add_child(sc_vbox)
+
+	scorecard_title = _label("ASH RACE SCORECARD", 13)
+	scorecard_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font:
+		scorecard_title.add_theme_font_override("font", _bold_font)
+	sc_vbox.add_child(scorecard_title)
+
+	scorecard_teams = _label("", 12)
+	scorecard_teams.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	scorecard_teams.visible = false
+	sc_vbox.add_child(scorecard_teams)
+
+	var sep1 := HSeparator.new()
+	sep1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc_vbox.add_child(sep1)
+
+	scorecard_rows_box = VBoxContainer.new()
+	scorecard_rows_box.add_theme_constant_override("separation", 2)
+	scorecard_rows_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc_vbox.add_child(scorecard_rows_box)
+
+	var sep2 := HSeparator.new()
+	sep2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc_vbox.add_child(sep2)
+
+	scorecard_footer = _label("Spectators: 0", 11)
+	scorecard_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	scorecard_footer.add_theme_color_override("font_color", Color(0.76, 0.74, 0.70))
+	sc_vbox.add_child(scorecard_footer)
+	hud_root.add_child(scorecard_panel)
+
+	# Lobby / Results menu panel.
 	menu_panel = PanelContainer.new()
 	menu_panel.visible = false
-	menu_panel.custom_minimum_size = Vector2(280, 240)
+	menu_panel.custom_minimum_size = Vector2(310, 320)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.04, 0.03, 0.025, 0.96)
+	style.border_color = Color(0.65, 0.48, 0.28, 0.55)
+	style.set_border_width_all(1)
 	style.set_content_margin_all(8)
 	menu_panel.add_theme_stylebox_override("panel", style)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(280, 240)
+	scroll.custom_minimum_size = Vector2(310, 320)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	menu_panel.add_child(scroll)
@@ -96,6 +264,13 @@ func _ready() -> void:
 	lobby_box.add_child(_button("Join direct lobby", func(): join_direct.emit(ip_edit.text.strip_edges())))
 	lobby_box.add_child(_button("Practice this difficulty", func(): practice.emit(_difficulty_from_ui())))
 	lobby_box.add_child(_button("Change difficulty", func(): cycle_difficulty.emit()))
+	mode_button = _button("Mode: Free-For-All", func(): toggle_team_mode.emit())
+	lobby_box.add_child(mode_button)
+	role_button = _button("Role: Climber", func(): toggle_role.emit())
+	lobby_box.add_child(role_button)
+	team_button = _button("Team: Ember", func(): toggle_team.emit())
+	team_button.visible = false
+	lobby_box.add_child(team_button)
 	lobby_box.add_child(_button("Reroll seed", func(): reroll.emit()))
 	lobby_box.add_child(_button("Start race", func(): start_race.emit()))
 	lobby_box.add_child(_button("Back", func(): back_requested.emit()))
@@ -108,11 +283,23 @@ func _ready() -> void:
 	results = _label("", 11)
 	results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	results_box.add_child(results)
+	results_box.add_child(_button("Spectate", func(): spectate_requested.emit()))
 	results_box.add_child(_button("Back to menu", func(): close_results.emit()))
+
+func update_lobby_controls(is_team_mode: bool, role: String, team: int) -> void:
+	if mode_button:
+		mode_button.text = "Mode: Teams" if is_team_mode else "Mode: Free-For-All"
+	if role_button:
+		role_button.text = "Role: Spectator" if role == "spectator" else "Role: Climber"
+	if team_button:
+		team_button.visible = is_team_mode and role != "spectator"
+		team_button.text = "Team: Ash" if team == 1 else "Team: Ember"
 
 func show_menu(status_text: String, body_text: String) -> void:
 	visible = true
 	hud.visible = false
+	scorecard_panel.visible = false
+	spectator_hint.visible = false
 	menu_panel.visible = true
 	lobby_box.visible = true
 	results_box.visible = false
@@ -130,40 +317,105 @@ func show_hud(text: String) -> void:
 func show_results(text: String) -> void:
 	visible = true
 	hud.visible = false
+	scorecard_panel.visible = false
 	menu_panel.visible = true
 	lobby_box.visible = false
 	results_box.visible = true
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func set_spectator_hint(show: bool, text: String = "") -> void:
+	spectator_hint.visible = show
+	if show:
+		spectator_hint_label.text = text
+
+func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "") -> void:
+	scorecard_panel.visible = show
+	if not show:
+		return
+	scorecard_title.text = title_text
+	if team_text != "":
+		scorecard_teams.visible = true
+		scorecard_teams.text = team_text
+	else:
+		scorecard_teams.visible = false
+	for c in scorecard_rows_box.get_children():
+		c.queue_free()
+	if rows.is_empty():
+		scorecard_rows_box.add_child(_label("No active climbers", 11))
+	else:
+		for row in rows:
+			var h := HBoxContainer.new()
+			h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var col: Color = row.get("color", Color(0.93, 0.86, 0.74))
+			var left := _label(String(row.get("left", "")), 11)
+			left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			left.add_theme_color_override("font_color", col)
+			var right := _label(String(row.get("right", "")), 11)
+			right.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			right.add_theme_color_override("font_color", col)
+			h.add_child(left)
+			h.add_child(right)
+			scorecard_rows_box.add_child(h)
+	scorecard_footer.text = footer_text
+
 func _process(delta: float) -> void:
-	if _toast_timer <= 0.0:
-		return
-	_toast_timer -= delta
-	if _toast_timer <= 0.0:
-		_toast_timer = 0.0
-		checkpoint_toast.visible = false
-		return
-	var elapsed := _toast_duration - _toast_timer
-	var alpha := 1.0
-	if elapsed < 0.25:
-		alpha = clampf(elapsed / 0.25, 0.0, 1.0)
-	elif _toast_timer < 0.9:
-		alpha = clampf(_toast_timer / 0.9, 0.0, 1.0)
-	checkpoint_toast.modulate = Color(1.0, 1.0, 1.0, alpha)
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0:
+			_toast_timer = 0.0
+			toast_label.visible = false
+		else:
+			var elapsed := _toast_duration - _toast_timer
+			var alpha := 1.0
+			if elapsed < 0.22:
+				alpha = clampf(elapsed / 0.22, 0.0, 1.0)
+			elif _toast_timer < 0.85:
+				alpha = clampf(_toast_timer / 0.85, 0.0, 1.0)
+			toast_label.modulate = Color(1.0, 1.0, 1.0, alpha)
+
+	if _finish_banner_timer > 0.0:
+		_finish_banner_timer -= delta
+		if _finish_banner_timer <= 0.0:
+			_finish_banner_timer = 0.0
+			finish_banner.visible = false
+		else:
+			var elapsed := _finish_banner_duration - _finish_banner_timer
+			var alpha := 1.0
+			if elapsed < 0.25:
+				alpha = clampf(elapsed / 0.25, 0.0, 1.0)
+			elif _finish_banner_timer < 1.0:
+				alpha = clampf(_finish_banner_timer / 1.0, 0.0, 1.0)
+			finish_banner.modulate = Color(1.0, 1.0, 1.0, alpha)
+
+func show_toast(text: String, color: Color = Color(0.90, 0.98, 0.96, 1.0)) -> void:
+	visible = true
+	toast_label.text = text
+	toast_label.add_theme_color_override("font_color", color)
+	toast_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	toast_label.visible = true
+	_toast_timer = _toast_duration
 
 func show_checkpoint_message(text: String) -> void:
+	show_toast(text, Color(0.90, 0.98, 0.96, 1.0))
+
+func show_finish_announcement(text: String, color: Color = Color(1.0, 0.88, 0.55, 1.0)) -> void:
 	visible = true
-	checkpoint_toast.text = text
-	checkpoint_toast.modulate = Color(1.0, 1.0, 1.0, 0.0)
-	checkpoint_toast.visible = true
-	_toast_timer = _toast_duration
+	finish_banner_label.text = text
+	finish_banner_label.add_theme_color_override("font_color", color)
+	finish_banner.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	finish_banner.visible = true
+	_finish_banner_timer = _finish_banner_duration
 
 func hide_all() -> void:
 	menu_panel.visible = false
 	hud.visible = false
-	checkpoint_toast.visible = false
+	scorecard_panel.visible = false
+	spectator_hint.visible = false
+	toast_label.visible = false
+	finish_banner.visible = false
 	_toast_timer = 0.0
+	_finish_banner_timer = 0.0
 	visible = false
 
 func menu_open() -> bool:
