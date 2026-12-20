@@ -76,21 +76,21 @@ const SHORT_BIOMES := [
 ]
 
 const BIOME_SPECS := {
-	"sanctum_cloister": {"span": 420.0, "bay_mul": 0.98, "wall_ribs": 3, "dress": 5, "chaos": 0.0, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced"},
-	"outer_abyss": {"span": 420.0, "bay_mul": 1.28, "wall_ribs": 3, "dress": 3, "chaos": 0.08, "baffle_every": 4, "cp_mode": "perimeter", "cp_count": 4, "asym": "gallery_vs_chute"},
-	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "offset_core"},
-	"shattered_collapse": {"span": 420.0, "bay_mul": 1.06, "wall_ribs": 3, "dress": 5, "chaos": 0.55, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "landslide_vs_scar"},
-	"root_labyrinth": {"span": 420.0, "bay_mul": 0.82, "wall_ribs": 5, "dress": 6, "chaos": 0.18, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "canopy_vs_drop"},
-	"spire_chasm": {"span": 420.0, "bay_mul": 1.20, "wall_ribs": 3, "dress": 4, "chaos": 0.14, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "fangs_vs_chute"},
-	"void_chasm": {"span": 420.0, "bay_mul": 1.42, "wall_ribs": 2, "dress": 2, "chaos": 0.08, "baffle_every": 5, "cp_mode": "perimeter", "cp_count": 4, "asym": "cliff_vs_void"},
-	"cantilever_shelves": {"span": 420.0, "bay_mul": 1.26, "wall_ribs": 3, "dress": 3, "chaos": 0.05, "baffle_every": 4, "cp_mode": "perimeter", "cp_count": 4, "asym": "shelves_vs_chute"},
-	"split_canyon": {"span": 420.0, "bay_mul": 1.06, "wall_ribs": 4, "dress": 4, "chaos": 0.06, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "safe_vs_express"},
-	"sunken_warren": {"span": 420.0, "bay_mul": 0.76, "wall_ribs": 5, "dress": 5, "chaos": 0.10, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "vaults_vs_chimney"},
-	"balcony_chasm": {"span": 420.0, "bay_mul": 1.22, "wall_ribs": 3, "dress": 2, "chaos": 0.0, "baffle_every": 4, "cp_mode": "perimeter", "cp_count": 4, "asym": "balconies_vs_sheer"},
-	"bar_spike_abyss": {"span": 420.0, "bay_mul": 1.24, "wall_ribs": 2, "dress": 1, "chaos": 0.04, "baffle_every": 5, "cp_mode": "perimeter", "cp_count": 3, "asym": "lattice_vs_drop"},
-	"hallway_chimney": {"span": 195.0, "bay_mul": 0.76, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 4, "cp_mode": "center", "cp_count": 1, "asym": "balanced"},
-	"stairwell_gauntlet": {"span": 180.0, "bay_mul": 0.78, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "center", "cp_count": 1, "asym": "balanced"},
-	"chute_funnel": {"span": 175.0, "bay_mul": 1.05, "wall_ribs": 2, "dress": 2, "chaos": 0.06, "baffle_every": 4, "cp_mode": "perimeter", "cp_count": 3, "asym": "safe_vs_express"},
+	"sanctum_cloister": {"span": 420.0, "bay_mul": 0.96, "wall_ribs": 3, "dress": 5, "chaos": 0.0, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "medium", "family": "ruin"},
+	"outer_abyss": {"span": 420.0, "bay_mul": 1.16, "wall_ribs": 3, "dress": 3, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "gallery_vs_chute", "density": "sparse", "family": "abyss"},
+	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "offset_core", "density": "dense", "family": "core"},
+	"shattered_collapse": {"span": 420.0, "bay_mul": 1.02, "wall_ribs": 3, "dress": 5, "chaos": 0.55, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "landslide_vs_scar", "density": "medium", "family": "ruin"},
+	"root_labyrinth": {"span": 420.0, "bay_mul": 0.82, "wall_ribs": 5, "dress": 6, "chaos": 0.18, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "canopy_vs_drop", "density": "dense", "family": "core"},
+	"spire_chasm": {"span": 420.0, "bay_mul": 1.12, "wall_ribs": 3, "dress": 4, "chaos": 0.14, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "fangs_vs_chute", "density": "medium", "family": "ruin"},
+	"void_chasm": {"span": 420.0, "bay_mul": 1.24, "wall_ribs": 3, "dress": 2, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "cliff_vs_void", "density": "sparse", "family": "abyss"},
+	"cantilever_shelves": {"span": 420.0, "bay_mul": 1.15, "wall_ribs": 3, "dress": 3, "chaos": 0.05, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "shelves_vs_chute", "density": "sparse", "family": "ledge"},
+	"split_canyon": {"span": 420.0, "bay_mul": 1.02, "wall_ribs": 4, "dress": 4, "chaos": 0.06, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 4, "asym": "safe_vs_express", "density": "medium", "family": "ledge"},
+	"sunken_warren": {"span": 420.0, "bay_mul": 0.78, "wall_ribs": 5, "dress": 5, "chaos": 0.10, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "vaults_vs_chimney", "density": "dense", "family": "core"},
+	"balcony_chasm": {"span": 420.0, "bay_mul": 1.14, "wall_ribs": 3, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "balconies_vs_sheer", "density": "medium", "family": "ledge"},
+	"bar_spike_abyss": {"span": 420.0, "bay_mul": 1.14, "wall_ribs": 3, "dress": 1, "chaos": 0.04, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "lattice_vs_drop", "density": "sparse", "family": "abyss"},
+	"hallway_chimney": {"span": 195.0, "bay_mul": 0.76, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 4, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
+	"stairwell_gauntlet": {"span": 180.0, "bay_mul": 0.78, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
+	"chute_funnel": {"span": 175.0, "bay_mul": 1.00, "wall_ribs": 2, "dress": 2, "chaos": 0.06, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "safe_vs_express", "density": "medium", "family": "short"},
 }
 
 const FINISH_ARENAS := [
@@ -101,9 +101,9 @@ const FINISH_ARENAS := [
 ]
 
 const DIFFICULTIES := {
-	0: {"name": "Cinder", "depth": 6000.0, "bay": 66.0, "radius": 158.0, "cp_every": 460.0, "heals_every": 90.0, "centipede": false, "fog": 0.0015},
-	1: {"name": "Ash", "depth": 2500.0, "bay": 56.0, "radius": 146.0, "cp_every": 230.0, "heals_every": 75.0, "centipede": true, "fog": 0.0017},
-	2: {"name": "Nightmare", "depth": 4000.0, "bay": 58.0, "radius": 138.0, "cp_every": 345.0, "heals_every": 85.0, "centipede": true, "fog": 0.002},
+	0: {"name": "Cinder", "depth": 6000.0, "bay": 64.0, "radius": 158.0, "cp_every": 460.0, "heals_every": 90.0, "centipede": true, "centipede_count": 5, "fog": 0.0015},
+	1: {"name": "Ash", "depth": 2500.0, "bay": 54.0, "radius": 146.0, "cp_every": 230.0, "heals_every": 75.0, "centipede": true, "centipede_count": 2, "fog": 0.0017},
+	2: {"name": "Nightmare", "depth": 4000.0, "bay": 56.0, "radius": 138.0, "cp_every": 345.0, "heals_every": 85.0, "centipede": true, "centipede_count": 4, "fog": 0.002},
 }
 
 func difficulty_name(difficulty: int) -> String:
@@ -148,7 +148,10 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var last_angle := spawn_angle
 	var last_checkpoint_depth := 0.0
 	var last_heal_depth := 0.0
-	var next_centipede_depth := 500.0
+	var centipede_target: int = int(spec.get("centipede_count", 0)) if bool(spec["centipede"]) else 0
+	var centipede_start := 550.0
+	var centipede_step := maxf(400.0, (depth - 900.0 - centipede_start) / float(maxi(centipede_target - 1, 1))) if centipede_target > 1 else 1000.0
+	var next_centipede_depth := centipede_start
 
 	while y > -depth + 55.0:
 		var depth_now := -y
@@ -205,10 +208,10 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 			last_heal_depth = depth_now
 		_scatter_bonus_pickups(pickups, bonus_spots, checkpoints, rng, is_hero)
 
-		if bool(spec["centipede"]) and depth_now >= next_centipede_depth:
+		if centipede_target > 0 and centipede_spawns.size() < centipede_target and depth_now >= next_centipede_depth:
 			var cent_spot := _wall_point(shell, bay_angle, y - 6.0, 10.0)
 			centipede_spawns.append(cent_spot)
-			next_centipede_depth += 1000.0
+			next_centipede_depth += centipede_step
 
 		last_stand = stand
 		last_angle = bay_angle
@@ -276,24 +279,13 @@ func _pick_bay_angle(rng: RandomNumberGenerator, biome: String, zone_axis: float
 			# central_monolith: orbit the offset central spire smoothly.
 			return fposmod(prev_angle + rng.randf_range(0.85, 1.45), TAU)
 
-func _shuffle_strings(source: Array, rng: RandomNumberGenerator) -> Array[String]:
-	var out: Array[String] = []
-	for b in source:
-		out.append(String(b))
-	for i in range(out.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp := out[i]
-		out[i] = out[j]
-		out[j] = tmp
-	return out
-
 func _build_biome_schedule(rng: RandomNumberGenerator, total_depth: float, initial_axis: float) -> Array:
-	# Interleave full ~420m macro-biomes with shorter ~175-195m palette-cleanser biomes (never starting on a
-	# short biome and never placing two short biomes back-to-back).
-	var full_pool := _shuffle_strings(BIOMES, rng)
-	var short_pool := _shuffle_strings(SHORT_BIOMES, rng)
-	var full_i := 0
-	var short_i := 0
+	# Weighted pseudo-random biome scheduler:
+	# - Forbids immediate repeats and strongly penalizes recently visited biomes.
+	# - Discourages visually similar biomes (same family) or same density tier back-to-back.
+	# - Actively balances sparse vs. dense zones across the run so Jolt body counts stay in a
+	#   tight, predictable band and players never hit back-to-back overly empty abyss stretches.
+	# - Interleaves shorter ~175-195m palette-cleanser biomes every 2-3 full biomes.
 	var schedule: Array = []
 	var cursor := 0.0
 	var zone_idx := 0
@@ -301,24 +293,42 @@ func _build_biome_schedule(rng: RandomNumberGenerator, total_depth: float, initi
 	var full_since_short := 0
 	var full_before_next_short := rng.randi_range(2, 3)
 
+	var prev_biome := ""
+	var prev_family := ""
+	var prev_density := ""
+	var recent_biomes: Array[String] = []
+	var use_counts: Dictionary = {}
+	var density_balance := 0 # >0 means run leaned sparse, <0 means run leaned dense
+
 	while cursor < total_depth + 420.0:
 		var use_short := zone_idx > 0 and full_since_short >= full_before_next_short
-		var biome: String
+		var pool: Array = SHORT_BIOMES if use_short else BIOMES
+		var biome := _pick_weighted_biome(pool, rng, prev_biome, prev_family, prev_density, recent_biomes, use_counts, density_balance)
+
 		if use_short:
-			biome = short_pool[short_i % short_pool.size()]
-			short_i += 1
-			if short_i % short_pool.size() == 0:
-				short_pool = _shuffle_strings(SHORT_BIOMES, rng)
 			full_since_short = 0
 			full_before_next_short = rng.randi_range(2, 3)
 		else:
-			biome = full_pool[full_i % full_pool.size()]
-			full_i += 1
-			if full_i % full_pool.size() == 0:
-				full_pool = _shuffle_strings(BIOMES, rng)
 			full_since_short += 1
 
-		var span: float = float(BIOME_SPECS[biome].get("span", 420.0))
+		var bspec: Dictionary = BIOME_SPECS[biome]
+		var span: float = float(bspec.get("span", 420.0))
+		var b_density: String = String(bspec.get("density", "medium"))
+		var b_family: String = String(bspec.get("family", "ruin"))
+
+		if b_density == "sparse":
+			density_balance += 1
+		elif b_density == "dense":
+			density_balance -= 1
+
+		prev_biome = biome
+		prev_family = b_family
+		prev_density = b_density
+		use_counts[biome] = int(use_counts.get(biome, 0)) + 1
+		recent_biomes.append(biome)
+		if recent_biomes.size() > 4:
+			recent_biomes.remove_at(0)
+
 		if zone_idx > 0:
 			axis = fposmod(axis + rng.randf_range(1.55, 2.75), TAU)
 		schedule.append({
@@ -332,6 +342,62 @@ func _build_biome_schedule(rng: RandomNumberGenerator, total_depth: float, initi
 		cursor += span
 		zone_idx += 1
 	return schedule
+
+func _pick_weighted_biome(pool: Array, rng: RandomNumberGenerator, prev_biome: String, prev_family: String, prev_density: String, recent_biomes: Array[String], use_counts: Dictionary, density_balance: int) -> String:
+	var weights: Array[float] = []
+	var total_weight := 0.0
+	for raw_b in pool:
+		var b := String(raw_b)
+		if b == prev_biome:
+			weights.append(0.0)
+			continue
+		var bspec: Dictionary = BIOME_SPECS[b]
+		var b_family: String = String(bspec.get("family", "ruin"))
+		var b_density: String = String(bspec.get("density", "medium"))
+		var w := 10.0
+
+		# Strongly discourage repeats across a single run (especially within the last 4 zones).
+		var times_used: int = int(use_counts.get(b, 0))
+		if times_used > 0:
+			w *= pow(0.32, float(times_used))
+		if recent_biomes.has(b):
+			w *= 0.08
+
+		# Discourage visually similar or same-density biomes from appearing consecutively.
+		if b_family == prev_family:
+			w *= 0.14
+		if b_density == prev_density:
+			w *= 0.22
+
+		# Keep running sparse-vs-dense balance centered so Jolt body counts & pacing stay tight.
+		if density_balance >= 1:
+			if b_density == "dense":
+				w *= 1.85
+			elif b_density == "medium":
+				w *= 1.25
+			elif b_density == "sparse":
+				w *= 0.30
+		elif density_balance <= -1:
+			if b_density == "sparse":
+				w *= 1.85
+			elif b_density == "medium":
+				w *= 1.25
+			elif b_density == "dense":
+				w *= 0.30
+
+		w = maxf(w, 0.01)
+		weights.append(w)
+		total_weight += w
+
+	if total_weight <= 0.0:
+		return String(pool[rng.randi_range(0, pool.size() - 1)])
+	var roll := rng.randf_range(0.0, total_weight)
+	var acc := 0.0
+	for i in pool.size():
+		acc += weights[i]
+		if roll <= acc:
+			return String(pool[i])
+	return String(pool[pool.size() - 1])
 
 func _is_near_any_checkpoint(pt: Vector3, checkpoints: Array, min_dist: float) -> bool:
 	for cp in checkpoints:
@@ -1747,6 +1813,13 @@ func _daisy_chain_biome(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 		_viaduct_span(pieces, rng, baffle_wall, baffle_tip, 15.0, 6.0, false, chaos * 0.4)
 		_monumental_plaza(pieces, rng, baffle_tip + Vector3(0.0, 0.2, 0.0), _yaw_radial(baffle_angle), 2.8, bay + 1)
 		bonus_spots.append(baffle_tip + Vector3(0.0, 0.8, 0.0))
+	elif String(bspec.get("density", "medium")) == "sparse":
+		# Extra recovery wall spur on sparse asymmetric chasms so players never face unavoidable blind leaps of faith.
+		var spur_a := fposmod(zone_axis + (1.05 if bay % 2 == 0 else -1.05) + rng.randf_range(-0.22, 0.22), TAU)
+		var spur_in := _wall_point(shell, spur_a, mid_y - 6.0, -12.0)
+		var spur_tip := _wall_point(shell, spur_a, mid_y - 6.0, 34.0)
+		_box_between(pieces, spur_in + Vector3(0.0, -2.8, 0.0), spur_tip + Vector3(0.0, -2.8, 0.0), 14.0, 5.2)
+		bonus_spots.append(spur_tip + Vector3(0.0, 0.6, 0.0))
 
 # --- Multi-scale dressing (respects biome order vs chaos + clear 14m landing apron) ---
 

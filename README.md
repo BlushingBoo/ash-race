@@ -11,9 +11,9 @@ This repository contains only the mod. It does not include Idols of Ash. You nee
 - Direct lobbies on port `24567`, for the same network or a forwarded port
 - A solo practice race
 - Three difficulties:
-  - **Ash**: about 2500 m, one centipede
-  - **Nightmare**: about 4000 m, faster centipede, fewer checkpoints
-  - **Cinder**: about 6000 m, no centipede, half as many checkpoints per distance
+  - **Ash**: about 2500 m, Normal balance, 2 centipedes
+  - **Nightmare**: about 4000 m, Nightmare balance, 4 centipedes, fewer checkpoints
+  - **Cinder**: about 6000 m, Unleashed balance, 5 centipedes, half as many checkpoints per distance
 - Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
 - Falling or dying returns you to the last ledge you stood on. The clock keeps running.
 

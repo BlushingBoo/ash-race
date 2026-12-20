@@ -316,13 +316,22 @@ func _begin_local_race(seed_value: int, difficulty: int) -> void:
 
 func _apply_balance(difficulty: int) -> void:
 	var source = Game.normal_balance_settings
-	if difficulty >= 2:
+	var sandbox_diff := SandboxData.EDifficultyLevel.Normal
+	var game_diff := 0
+	if difficulty == 2:
 		source = Game.nightmare_balance_settings
+		sandbox_diff = SandboxData.EDifficultyLevel.Nightmare
+		game_diff = 1
+	elif difficulty == 0:
+		source = Game.unleashed_balance_settings
+		sandbox_diff = SandboxData.EDifficultyLevel.Unleashed
+		game_diff = 2
 	var balance = source.duplicate()
-	balance.disable_centipedes = difficulty == 0
+	balance.disable_centipedes = false
 	balance.additional_centipedes = 0
+	Game.difficulty = game_diff
 	Game.active_balance_settings = balance
-	Game.active_sandbox_map_data = SandboxMapData.new().setup("ASH RACE", "res://scenes/FogLands.tscn", SandboxData.EDifficultyLevel.Normal)
+	Game.active_sandbox_map_data = SandboxMapData.new().setup("ASH RACE", "res://scenes/FogLands.tscn", sandbox_diff)
 	Game.in_sandbox_mode = true
 	Game.in_foglands_scene = false
 	Game.in_main_menu = false
@@ -514,6 +523,8 @@ func _respawn() -> void:
 	climber.health = climber.healthMax
 	climber.lethalDamageHandled = false
 	climber.velocity = Vector3.ZERO
+	if world.has_method("respawn_pickups"):
+		world.respawn_pickups()
 	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
 	if world.has_method("safe_stand_position"):
 		dest = world.safe_stand_position(dest, climber)

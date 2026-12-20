@@ -17,6 +17,7 @@ var _checkpoint_groups: Array[Node3D] = []
 var _triggered_checkpoints: Dictionary = {}
 var _checkpoint_dwell: Dictionary = {}
 var _pickups: Array[Node3D] = []
+var _validated_pickup_positions: Array[Vector3] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
@@ -32,6 +33,7 @@ func build(p_layout: Dictionary) -> void:
 	_triggered_checkpoints.clear()
 	_checkpoint_dwell.clear()
 	_pickups.clear()
+	_validated_pickup_positions.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
 
@@ -300,6 +302,7 @@ func _validate_all_pickups() -> void:
 		return
 	var finish_pos: Vector3 = layout.get("finish_position", Vector3.INF)
 	var kept: Array[Node3D] = []
+	_validated_pickup_positions.clear()
 	for pickup in _pickups:
 		if pickup == null or not is_instance_valid(pickup):
 			continue
@@ -308,7 +311,24 @@ func _validate_all_pickups() -> void:
 			pickup.queue_free()
 		else:
 			kept.append(pickup)
+			_validated_pickup_positions.append(pos)
 	_pickups = kept
+
+func respawn_pickups() -> void:
+	var packed := _load_packed("res://Treasure_Pickup.tscn")
+	if packed == null:
+		return
+	for i in _validated_pickup_positions.size():
+		var existing: Node3D = _pickups[i] if i < _pickups.size() else null
+		if existing != null and is_instance_valid(existing) and not existing.is_queued_for_deletion():
+			continue
+		var pickup: Node3D = packed.instantiate()
+		add_child(pickup)
+		pickup.position = _validated_pickup_positions[i]
+		if i < _pickups.size():
+			_pickups[i] = pickup
+		else:
+			_pickups.append(pickup)
 
 func _should_prune_pickup(space: PhysicsDirectSpaceState3D, pickup: Node3D, pos: Vector3, finish_pos: Vector3) -> bool:
 	# 1. Skip pickups right next to any validated checkpoint kiln or the finish goal.
