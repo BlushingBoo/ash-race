@@ -326,7 +326,7 @@ func _assign_authoritative_color_indices() -> void:
 func set_host_race_time(t: float) -> void:
 	_host_race_time = maxf(0.0, t)
 
-func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
+func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0, rope_active: bool = false, claw_pos: Vector3 = Vector3.ZERO, claw_rot: Vector3 = Vector3.ZERO, rope_points: PackedVector3Array = PackedVector3Array()) -> void:
 	if not connected:
 		return
 	if is_host or multiplayer.get_unique_id() == 1:
@@ -334,9 +334,9 @@ func send_state(position: Vector3, yaw: float, depth: float, finished: bool, fin
 			var target_id := int(raw_pid)
 			if target_id == 1:
 				continue
-			rpc_relay_state.rpc_id(target_id, 1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+			rpc_relay_state.rpc_id(target_id, 1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time, rope_active, claw_pos, claw_rot, rope_points)
 	else:
-		rpc_state.rpc_id(1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+		rpc_state.rpc_id(1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time, rope_active, claw_pos, claw_rot, rope_points)
 
 func report_finish(finish_time: float) -> void:
 	if not connected:
@@ -793,7 +793,7 @@ func rpc_begin_race(p_seed: int, p_difficulty: int, p_game_mode: int, p_lives: i
 	_announced_conceders.clear()
 	race_started.emit(seed_value, difficulty, game_mode, lives_limit)
 
-func _store_remote_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float, is_conceded: bool, concede_time: float) -> void:
+func _store_remote_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float, is_conceded: bool, concede_time: float, rope_active: bool = false, claw_pos: Vector3 = Vector3.ZERO, claw_rot: Vector3 = Vector3.ZERO, rope_points: PackedVector3Array = PackedVector3Array()) -> void:
 	var meta := get_peer_meta(peer_id)
 	remote_states[peer_id] = {
 		"position": position,
@@ -809,14 +809,18 @@ func _store_remote_state(peer_id: int, position: Vector3, yaw: float, depth: flo
 		"forfeited": is_forfeited,
 		"conceded": is_conceded,
 		"concede_time": concede_time,
+		"rope_active": rope_active,
+		"claw_pos": claw_pos,
+		"claw_rot": claw_rot,
+		"rope_points": rope_points,
 	}
 
 @rpc("any_peer", "unreliable")
-func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
+func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0, rope_active: bool = false, claw_pos: Vector3 = Vector3.ZERO, claw_rot: Vector3 = Vector3.ZERO, rope_points: PackedVector3Array = PackedVector3Array()) -> void:
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_id == 0:
 		return
-	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time, rope_active, claw_pos, claw_rot, rope_points)
 	# Star topology (SteamMultiplayerPeer & ENet): clients only connect to host (peer 1),
 	# so the host explicitly relays each client's state to every other connected client.
 	if is_host or multiplayer.get_unique_id() == 1:
@@ -824,13 +828,13 @@ func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, fini
 			var target_id := int(raw_pid)
 			if target_id == 1 or target_id == peer_id:
 				continue
-			rpc_relay_state.rpc_id(target_id, peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+			rpc_relay_state.rpc_id(target_id, peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time, rope_active, claw_pos, claw_rot, rope_points)
 
 @rpc("authority", "unreliable")
-func rpc_relay_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
+func rpc_relay_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0, rope_active: bool = false, claw_pos: Vector3 = Vector3.ZERO, claw_rot: Vector3 = Vector3.ZERO, rope_points: PackedVector3Array = PackedVector3Array()) -> void:
 	if peer_id == 0 or peer_id == multiplayer.get_unique_id():
 		return
-	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time, rope_active, claw_pos, claw_rot, rope_points)
 
 @rpc("any_peer", "reliable")
 func rpc_finish(finish_time: float) -> void:

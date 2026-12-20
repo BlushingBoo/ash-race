@@ -53,6 +53,17 @@ void fragment() {
 }
 """
 
+const ROPE_SHADER_CODE := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, cull_disabled;
+
+uniform vec4 rope_color : source_color = vec4(0.32, 0.28, 0.24, 1.0);
+
+void fragment() {
+	ALBEDO = rope_color.rgb;
+}
+"""
+
 var gen
 var net
 var ui
@@ -108,11 +119,16 @@ var _return_lobby_button: Button = null
 var _reopen_lobby_on_menu := false
 
 var ghosts: Dictionary = {}
+var ghost_ropes: Dictionary = {}
 var _player_colors: Dictionary = {}
 var _player_ui_colors: Dictionary = {}
 var _shuffled_palette: Array[Color] = []
 var _shuffled_ui_palette: Array[Color] = []
 var _pill_shader: Shader = null
+var _rope_shader: Shader = null
+var _hook_mesh: Mesh = null
+var _hook_mesh_loaded := false
+var _hook_local_xform: Transform3D = Transform3D.IDENTITY
 var log_lines: PackedStringArray = []
 
 func _ready() -> void:
@@ -1132,11 +1148,67 @@ func _update_progress_graph(delta: float, world: Node) -> void:
 			active_cp_depth = maxf(active_cp_depth, float(net.team_checkpoints.get(local_team % 2, {}).get("depth", 0.0)))
 	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode, active_cp_depth)
 
+func _sample_local_rope(climber: Node3D) -> Dictionary:
+	var empty := {
+		"active": false,
+		"claw_pos": Vector3.ZERO,
+		"claw_rot": Vector3.ZERO,
+		"points": PackedVector3Array(),
+	}
+	if climber == null or not is_instance_valid(climber) or spectating or local_forfeited or local_conceded or local_finished:
+		return empty
+	var rope = climber.get("Rope")
+	if rope == null or not is_instance_valid(rope):
+		return empty
+	var claw = rope.get("_claw")
+	var active := false
+	if climber.has_method("is_rope_active"):
+		active = bool(climber.is_rope_active())
+	if not active and claw != null and is_instance_valid(claw) and claw is Node3D and claw.visible:
+		active = true
+	if not active:
+		return empty
+	var claw_pos := climber.global_position
+	var claw_rot := Vector3.ZERO
+	if claw != null and is_instance_valid(claw) and claw is Node3D:
+		claw_pos = claw.global_position
+		claw_rot = claw.global_rotation
+	var raw_pts: Array[Vector3] = []
+	var edges = rope.get("_climbing_edges")
+	if edges is Array:
+		for e in edges:
+			if e != null and e.has_method("get_global_position"):
+				raw_pts.append(e.get_global_position())
+	var pts := PackedVector3Array()
+	if raw_pts.size() >= 2:
+		var max_pts := 12
+		if raw_pts.size() <= max_pts:
+			for p in raw_pts:
+				pts.append(p)
+		else:
+			# Preserve player anchor, evenly sample intermediate rock-ledge wrap corners, preserve claw tip.
+			pts.append(raw_pts[0])
+			var inner_slots := max_pts - 2
+			for i in inner_slots:
+				var idx := 1 + int(round(float(i + 1) * float(raw_pts.size() - 2) / float(inner_slots + 1)))
+				idx = clampi(idx, 1, raw_pts.size() - 2)
+				pts.append(raw_pts[idx])
+			pts.append(raw_pts[raw_pts.size() - 1])
+	else:
+		pts.append(climber.global_position + Vector3(0.0, 0.9, 0.0))
+		pts.append(claw_pos)
+	return {
+		"active": true,
+		"claw_pos": claw_pos,
+		"claw_rot": claw_rot,
+		"points": pts,
+	}
+
 func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 	if practice_run or not net.connected:
 		return
 	sync_accum += delta
-	if sync_accum >= 0.08:
+	if sync_accum >= 0.06:
 		sync_accum = 0.0
 		var pos := Vector3.ZERO
 		var yaw := 0.0
@@ -1150,7 +1222,11 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 			if not local_forfeited:
 				depth = maxf(0.0, -climber.global_position.y)
 		var cp_send := local_concede_checkpoint if local_conceded else local_checkpoint_depth
-		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, cp_send, local_conceded, local_concede_time)
+		var rope_info := _sample_local_rope(climber)
+		net.send_state(
+			pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, cp_send, local_conceded, local_concede_time,
+			bool(rope_info["active"]), rope_info["claw_pos"], rope_info["claw_rot"], rope_info["points"]
+		)
 
 	var finished_ids: Dictionary = {}
 	for row in net.standings:
@@ -1164,6 +1240,7 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 		if is_peer_hidden:
 			if ghost and is_instance_valid(ghost):
 				ghost.visible = false
+			_hide_ghost_rope(pid)
 			continue
 		var pname := String(state.get("name", "Climber"))
 		var pteam := int(state.get("team", 0))
@@ -1179,6 +1256,7 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 			var pcol := _get_player_color(pid)
 			(pm.material_override as ShaderMaterial).set_shader_parameter("pill_color", Color(pcol.r, pcol.g, pcol.b, 1.0))
 		_update_ghost_label(ghost, pid, pname, float(state.get("depth", 0.0)), bool(state.get("finished", false)), pteam)
+		_update_ghost_rope(pid, ghost, state)
 
 func _reset_player_colors(seed_value: int) -> void:
 	_player_colors.clear()
@@ -1267,6 +1345,181 @@ func _get_pill_shader() -> Shader:
 		_pill_shader.code = PILL_SHADER_CODE
 	return _pill_shader
 
+func _get_rope_shader() -> Shader:
+	if _rope_shader == null:
+		_rope_shader = Shader.new()
+		_rope_shader.code = ROPE_SHADER_CODE
+	return _rope_shader
+
+func _get_hook_mesh() -> Mesh:
+	if not _hook_mesh_loaded:
+		_hook_mesh_loaded = true
+		if ResourceLoader.exists("res://scenes/ClimberClaw.tscn"):
+			var claw_sc: PackedScene = load("res://scenes/ClimberClaw.tscn")
+			if claw_sc:
+				var inst := claw_sc.instantiate()
+				if inst:
+					var hook_parent := inst.get_node_or_null("VisualRoot/Hook2")
+					var hook_mi := inst.get_node_or_null("VisualRoot/Hook2/Hook")
+					if hook_mi is MeshInstance3D and hook_mi.mesh != null:
+						_hook_mesh = hook_mi.mesh
+						if hook_parent is Node3D:
+							_hook_local_xform = hook_parent.transform
+					inst.free()
+		if _hook_mesh == null:
+			var fallback := SphereMesh.new()
+			fallback.radius = 0.22
+			fallback.height = 0.44
+			_hook_mesh = fallback
+			_hook_local_xform = Transform3D.IDENTITY
+	return _hook_mesh
+
+func _make_ghost_rope(peer_id: int) -> Dictionary:
+	var claw_root := Node3D.new()
+	claw_root.name = "GhostClaw_%d" % peer_id
+	var hook_mesh_node := MeshInstance3D.new()
+	hook_mesh_node.name = "HookMesh"
+	hook_mesh_node.mesh = _get_hook_mesh()
+	hook_mesh_node.transform = _hook_local_xform.scaled_local(Vector3.ONE * 1.15)
+	hook_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var claw_mat := ShaderMaterial.new()
+	claw_mat.shader = _get_pill_shader()
+	hook_mesh_node.material_override = claw_mat
+	claw_root.add_child(hook_mesh_node)
+	claw_root.visible = false
+
+	var im := ImmediateMesh.new()
+	var rope_node := MeshInstance3D.new()
+	rope_node.name = "GhostRope_%d" % peer_id
+	rope_node.mesh = im
+	rope_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rope_mat := ShaderMaterial.new()
+	rope_mat.shader = _get_rope_shader()
+	rope_node.material_override = rope_mat
+	rope_node.visible = false
+
+	var scene := get_tree().current_scene
+	if scene:
+		scene.add_child(claw_root)
+		scene.add_child(rope_node)
+
+	return {
+		"claw": claw_root,
+		"rope": rope_node,
+		"mesh": im,
+		"claw_mat": claw_mat,
+		"rope_mat": rope_mat,
+		"was_active": false,
+	}
+
+func _hide_ghost_rope(peer_id: int) -> void:
+	var entry = ghost_ropes.get(peer_id)
+	if entry is Dictionary:
+		var claw = entry.get("claw")
+		if claw and is_instance_valid(claw):
+			claw.visible = false
+		var rope = entry.get("rope")
+		if rope and is_instance_valid(rope):
+			rope.visible = false
+		entry["was_active"] = false
+
+func _rebuild_rope_mesh(im: ImmediateMesh, pts: PackedVector3Array, radius: float = 0.045) -> void:
+	im.clear_surfaces()
+	if pts.size() < 2:
+		return
+	var has_tris := false
+	for i in range(pts.size() - 1):
+		var a := pts[i]
+		var b := pts[i + 1]
+		var diff := b - a
+		if diff.length_squared() <= 0.0004:
+			continue
+		if not has_tris:
+			im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			has_tris = true
+		var dir := diff.normalized()
+		var ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.92 else Vector3.RIGHT
+		var side := dir.cross(ref).normalized() * radius
+		var up := dir.cross(side).normalized() * radius
+		var offs: Array[Vector3] = [side, up, -side, -up]
+		for k in 4:
+			var o0 := offs[k]
+			var o1 := offs[(k + 1) % 4]
+			var a0 := a + o0
+			var a1 := a + o1
+			var b0 := b + o0
+			var b1 := b + o1
+			im.surface_add_vertex(a0)
+			im.surface_add_vertex(b0)
+			im.surface_add_vertex(b1)
+			im.surface_add_vertex(a0)
+			im.surface_add_vertex(b1)
+			im.surface_add_vertex(a1)
+	if has_tris:
+		im.surface_end()
+
+func _update_ghost_rope(pid: int, ghost: Node3D, state: Dictionary) -> void:
+	var active := bool(state.get("rope_active", false))
+	if not active:
+		_hide_ghost_rope(pid)
+		return
+	var entry = ghost_ropes.get(pid)
+	var valid_entry: bool = entry is Dictionary and is_instance_valid(entry.get("claw")) and is_instance_valid(entry.get("rope"))
+	if not valid_entry:
+		if entry is Dictionary:
+			_drop_ghost_rope(pid)
+		entry = _make_ghost_rope(pid)
+		ghost_ropes[pid] = entry
+
+	var claw: Node3D = entry["claw"]
+	var rope_node: MeshInstance3D = entry["rope"]
+	var im: ImmediateMesh = entry["mesh"]
+	var claw_mat: ShaderMaterial = entry["claw_mat"]
+	var rope_mat: ShaderMaterial = entry["rope_mat"]
+
+	var pcol := _get_player_color(pid)
+	var hook_col := Color(
+		minf(0.46, pcol.r * 1.15 + 0.08),
+		minf(0.46, pcol.g * 1.15 + 0.08),
+		minf(0.46, pcol.b * 1.15 + 0.08),
+		1.0
+	)
+	var rope_col := Color(
+		minf(0.42, pcol.r * 0.78 + 0.05),
+		minf(0.42, pcol.g * 0.78 + 0.05),
+		minf(0.42, pcol.b * 0.78 + 0.05),
+		1.0
+	)
+	claw_mat.set_shader_parameter("pill_color", hook_col)
+	rope_mat.set_shader_parameter("rope_color", rope_col)
+
+	var target_pos: Vector3 = state.get("claw_pos", Vector3.ZERO)
+	var target_rot: Vector3 = state.get("claw_rot", Vector3.ZERO)
+	var was_active := bool(entry.get("was_active", false))
+	if not was_active or claw.global_position.distance_to(target_pos) > 25.0:
+		claw.global_position = target_pos
+		claw.global_rotation = target_rot
+	else:
+		claw.global_position = claw.global_position.lerp(target_pos, 0.45)
+		var q_cur := Quaternion.from_euler(claw.global_rotation)
+		var q_tgt := Quaternion.from_euler(target_rot)
+		claw.global_rotation = q_cur.slerp(q_tgt, 0.45).get_euler()
+
+	claw.visible = true
+	entry["was_active"] = true
+
+	var draw_pts := PackedVector3Array()
+	draw_pts.append(ghost.global_position + Vector3(0.0, 0.9, 0.0))
+	var raw_pts = state.get("rope_points", PackedVector3Array())
+	if raw_pts is PackedVector3Array and raw_pts.size() > 2:
+		for i in range(1, raw_pts.size() - 1):
+			draw_pts.append(raw_pts[i])
+	draw_pts.append(claw.global_position)
+
+	rope_node.global_transform = Transform3D.IDENTITY
+	_rebuild_rope_mesh(im, draw_pts, 0.045)
+	rope_node.visible = true
+
 func _make_ghost(peer_id: int, player_name: String, _team: int = 0) -> Node3D:
 	var root := Node3D.new()
 	var mesh := MeshInstance3D.new()
@@ -1326,16 +1579,31 @@ func _apply_ghost_name_visibility() -> void:
 			if lbl is Label3D:
 				lbl.visible = show_player_names
 
+func _drop_ghost_rope(peer_id: int) -> void:
+	var entry = ghost_ropes.get(peer_id)
+	if entry is Dictionary:
+		var claw = entry.get("claw")
+		if claw and is_instance_valid(claw):
+			claw.queue_free()
+		var rope = entry.get("rope")
+		if rope and is_instance_valid(rope):
+			rope.queue_free()
+	ghost_ropes.erase(peer_id)
+
 func _drop_ghost(peer_id: int) -> void:
 	var ghost = ghosts.get(peer_id)
 	if ghost and is_instance_valid(ghost):
 		ghost.queue_free()
 	ghosts.erase(peer_id)
+	_drop_ghost_rope(peer_id)
 
 func _clear_ghosts() -> void:
 	for peer_id in ghosts.keys():
 		_drop_ghost(int(peer_id))
 	ghosts.clear()
+	for peer_id in ghost_ropes.keys().duplicate():
+		_drop_ghost_rope(int(peer_id))
+	ghost_ropes.clear()
 
 # --- Spectate Mode & Pause Menu Surrender ---
 
