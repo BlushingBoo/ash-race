@@ -925,6 +925,8 @@ func _update_scorecard(delta: float) -> void:
 			"right": right,
 			"points": ("+%d" % int(r["points"])) if race_team_mode else "",
 			"color": col,
+			"dot_color": _get_player_ui_color(int(r["id"])),
+			"local": is_loc,
 		})
 
 	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count)
