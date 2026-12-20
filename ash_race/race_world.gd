@@ -19,13 +19,13 @@ var _triggered_checkpoints: Dictionary = {}
 var _checkpoint_dwell: Dictionary = {}
 var _pickups: Array[Node3D] = []
 var _validated_pickup_positions: Array[Vector3] = []
+var _ground_props: Array[Node3D] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _packed_cache: Dictionary = {}
 var _world_env: WorldEnvironment = null
-var _start_sun: DirectionalLight3D = null
 var _base_fog_density := 0.0017
 
 func build(p_layout: Dictionary) -> void:
@@ -38,6 +38,7 @@ func build(p_layout: Dictionary) -> void:
 	_checkpoint_dwell.clear()
 	_pickups.clear()
 	_validated_pickup_positions.clear()
+	_ground_props.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
 
@@ -101,6 +102,11 @@ func _post_physics_setup() -> void:
 		last_checkpoint = cleared
 	_validate_all_checkpoints()
 	_validate_all_pickups()
+	# Wait one physics step so Jolt flushes relocated checkpoint pads before grounding surface props.
+	await get_tree().physics_frame
+	if not is_inside_tree():
+		return
+	_ground_surface_props()
 	_snap_centipedes_to_surface()
 	# Prevent WorldEnvironment's 250m depth snap from fighting our 60-second timed fade.
 	if _world_env and _world_env.get("_all_dirlights_in_level") is Array:
@@ -244,7 +250,7 @@ func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
 	else:
 		centipede.global_position = dest
 
-# --- Opening Bright Surface Lighting fading smoothly over 60 seconds to 250m subterranean darkness ---
+# --- Opening Cavern Ambient Brightness fading smoothly over 60 seconds to subterranean darkness ---
 
 func _add_environment() -> void:
 	_base_fog_density = float(layout["fog"])
@@ -257,29 +263,17 @@ func _add_environment() -> void:
 		if _world_env.environment:
 			_world_env.environment = _world_env.environment.duplicate()
 
-	_start_sun = DirectionalLight3D.new()
-	_start_sun.name = "RaceOpeningSun"
-	_start_sun.light_color = Color(1.0, 0.99, 0.97)
-	_start_sun.light_energy = 0.52
-	_start_sun.rotation_degrees = Vector3(-84.14, 180.0, 126.92)
-	_start_sun.shadow_enabled = true
-	add_child(_start_sun)
-
 	update_opening_lighting(0.0)
 
 func update_opening_lighting(elapsed_race_time: float) -> void:
 	var t := clampf(elapsed_race_time / OPENING_LIGHT_FADE_SECONDS, 0.0, 1.0)
 	var s := t * t * (3.0 - 2.0 * t)
-	if _start_sun and is_instance_valid(_start_sun):
-		var sun_energy := lerpf(0.52, 0.0, s)
-		_start_sun.light_energy = sun_energy
-		_start_sun.visible = sun_energy > 0.002
 	if _world_env and is_instance_valid(_world_env) and _world_env.environment:
 		var e: Environment = _world_env.environment
-		e.background_color = Color(0.6645, 0.6645, 0.6645).lerp(Color(0.01, 0.009, 0.008), s)
-		e.ambient_light_color = Color(0.48, 0.48, 0.48).lerp(Color(0.33, 0.33, 0.33), s)
-		e.ambient_light_energy = lerpf(0.58, 0.18, s)
-		e.fog_density = lerpf(_base_fog_density * 0.55, _base_fog_density, s)
+		e.background_color = Color(0.06, 0.055, 0.05).lerp(Color(0.01, 0.009, 0.008), s)
+		e.ambient_light_color = Color(0.46, 0.45, 0.43).lerp(Color(0.33, 0.33, 0.33), s)
+		e.ambient_light_energy = lerpf(0.85, 0.18, s)
+		e.fog_density = lerpf(_base_fog_density * 0.65, _base_fog_density, s)
 
 func _add_closed_collision() -> void:
 	var radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))
@@ -317,7 +311,64 @@ func _spawn_piece(piece: Dictionary) -> void:
 		return
 	var s = piece["scale"]
 	var scale_vec: Vector3 = s if s is Vector3 else Vector3.ONE * float(s)
-	_spawn_scene(path, piece["position"], piece["rotation"], scale_vec)
+	var node := _spawn_scene(path, piece["position"], piece["rotation"], scale_vec)
+	if node != null and (path.find("Shrub_01") != -1 or path.find("Corpse_") != -1):
+		_ground_props.append(node)
+
+func _ground_surface_props() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var kept: Array[Node3D] = []
+	for prop in _ground_props:
+		if prop == null or not is_instance_valid(prop):
+			continue
+		var exclude: Array[RID] = []
+		_collect_rids(prop, exclude)
+		var pos := prop.global_position
+		var rq := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 2.2, 0.0), pos + Vector3(0.0, -5.5, 0.0), 1)
+		rq.exclude = exclude
+		rq.hit_from_inside = false
+		var hit := space.intersect_ray(rq)
+		if hit.is_empty():
+			prop.queue_free()
+			continue
+		var normal: Vector3 = hit["normal"]
+		if normal.y < 0.65:
+			prop.queue_free()
+			continue
+		var hit_pos: Vector3 = hit["position"]
+		# Ensure the spot just above the floor is open air (not embedded inside solid rock).
+		var pq := PhysicsPointQueryParameters3D.new()
+		pq.position = hit_pos + Vector3(0.0, 0.45, 0.0)
+		pq.collision_mask = 1
+		pq.exclude = exclude
+		if not space.intersect_point(pq, 1).is_empty():
+			prop.queue_free()
+			continue
+		# Check 4 perimeter probes around the base footprint so bushes/corpses never overhang a ledge edge.
+		var probe_r := 0.45 if prop.scene_file_path.find("Shrub_01") != -1 else 0.28
+		var edge_hits := 0
+		var lowest_y := hit_pos.y
+		for off in [
+			Vector3(probe_r, 0.0, 0.0),
+			Vector3(-probe_r, 0.0, 0.0),
+			Vector3(0.0, 0.0, probe_r),
+			Vector3(0.0, 0.0, -probe_r),
+		]:
+			var erq := PhysicsRayQueryParameters3D.create(hit_pos + off + Vector3(0.0, 1.0, 0.0), hit_pos + off + Vector3(0.0, -1.2, 0.0), 1)
+			erq.exclude = exclude
+			erq.hit_from_inside = false
+			var ehit := space.intersect_ray(erq)
+			if not ehit.is_empty() and Vector3(ehit["normal"]).y >= 0.60 and absf(Vector3(ehit["position"]).y - hit_pos.y) <= 0.45:
+				edge_hits += 1
+				lowest_y = minf(lowest_y, Vector3(ehit["position"]).y)
+		if edge_hits < 3:
+			prop.queue_free()
+			continue
+		prop.global_position = Vector3(pos.x, lowest_y - 0.10, pos.z)
+		kept.append(prop)
+	_ground_props = kept
 
 func _spawn_pickup(pos: Vector3) -> void:
 	var packed := _load_packed("res://Treasure_Pickup.tscn")

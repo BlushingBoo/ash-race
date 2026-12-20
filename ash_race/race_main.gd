@@ -119,6 +119,10 @@ func _bind_steam_when_ready() -> void:
 func _input(event: InputEvent) -> void:
 	if not mod_ready or not race_active or not spectating:
 		return
+	if event.is_action_pressed("ioa_escape") and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
+		_open_spectator_pause_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if get_tree().paused or ui.menu_open() or _is_pause_menu_open():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -447,8 +451,6 @@ func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = fa
 	ui.hide_all()
 	_restore_menu_nodes()
 	Game.request_hide_mouse_next_frame()
-	if local_role == "spectator":
-		call_deferred("_enter_initial_spectator")
 	_log("Race start seed %d difficulty %s mode=%s role=%s" % [seed_value, gen.difficulty_name(difficulty), "Teams" if race_team_mode else "FFA", local_role])
 
 func _enter_initial_spectator() -> void:
@@ -495,6 +497,8 @@ func _update_race(delta: float) -> void:
 	if climber != null and is_instance_valid(climber):
 		climber.prevent_player_death = true
 		_intercept_heal_toast(climber)
+		if local_role == "spectator" and not spectating:
+			_enter_initial_spectator()
 
 	if countdown > 0.0:
 		countdown -= delta
@@ -947,8 +951,8 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 		if climber is CollisionObject3D:
 			climber.collision_layer = 0
 			climber.collision_mask = 0
-		var cam_node := climber.find_child("Camera3D", true, false)
-		if cam_node is Camera3D:
+		var cam_node := _find_camera3d(climber)
+		if cam_node != null:
 			cam_node.current = false
 		var hud_node := climber.get_node_or_null("Hud")
 		if hud_node is CanvasLayer:
@@ -972,6 +976,35 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  Tab scorecard  •  Esc menu")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+func _find_camera3d(root_node: Node) -> Camera3D:
+	if root_node is Camera3D:
+		return root_node
+	for ch in root_node.get_children():
+		var found := _find_camera3d(ch)
+		if found != null:
+			return found
+	return null
+
+func _open_spectator_pause_menu() -> void:
+	var existing := get_tree().root.find_child("PauseMenuUi", true, false)
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+	else:
+		var packed: PackedScene = load("res://scenes/pause_menu_ui.tscn")
+		if packed == null:
+			return
+		var pm := packed.instantiate()
+		var parent: Node = get_tree().current_scene
+		if Game.climber and is_instance_valid(Game.climber):
+			var hud_node := Game.climber.get_node_or_null("Hud")
+			if hud_node:
+				parent = hud_node
+		if parent:
+			parent.add_child(pm)
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_ensure_pause_surrender_button()
+
 func _clear_spectate_camera() -> void:
 	if spectate_camera and is_instance_valid(spectate_camera):
 		spectate_camera.queue_free()
@@ -989,11 +1022,15 @@ func _update_spectator_camera(delta: float) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
 	if Game.climber and is_instance_valid(Game.climber):
+		if Game.climber.visible:
+			Game.climber.visible = false
 		var hud_node := Game.climber.get_node_or_null("Hud")
 		if hud_node is CanvasLayer:
 			for hc in hud_node.get_children():
 				if hc is Control and hc.name != "PauseMenuUi" and hc.visible:
 					hc.visible = false
+	if not spectate_camera.current:
+		spectate_camera.current = true
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)

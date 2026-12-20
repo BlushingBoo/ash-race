@@ -769,8 +769,7 @@ func _dress_deck_props(pieces: Array, rng: RandomNumberGenerator, deck_top: Vect
 		else:
 			var use_sprite := rng.randf() < 0.45
 			var sc := rng.randf_range(1.3, 2.2) if use_sprite else rng.randf_range(0.85, 1.45)
-			var y_off := 0.42 * sc if use_sprite else 0.0
-			pieces.append(_piece_v(SHRUB_SPRITE if use_sprite else SHRUB_MESH, pt + Vector3(0.0, y_off, 0.0), Vector3(0.0, yaw, 0.0), Vector3(sc, sc, sc)))
+			pieces.append(_piece_v(SHRUB_SPRITE if use_sprite else SHRUB_MESH, pt, Vector3(0.0, yaw, 0.0), Vector3(sc, sc, sc)))
 
 func _viaduct_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, width: float, thickness: float, with_arches: bool = false, chaos: float = 0.0) -> void:
 	_box_between(pieces, a + Vector3(0.0, -thickness * 0.5, 0.0), b + Vector3(0.0, -thickness * 0.5, 0.0), width, thickness, chaos)
