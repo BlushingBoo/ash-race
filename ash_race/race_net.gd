@@ -270,7 +270,14 @@ func start_race() -> void:
 func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
 	if not connected:
 		return
-	rpc_state.rpc(position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+	if is_host or multiplayer.get_unique_id() == 1:
+		for raw_pid in multiplayer.get_peers():
+			var target_id := int(raw_pid)
+			if target_id == 1:
+				continue
+			rpc_relay_state.rpc_id(target_id, 1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+	else:
+		rpc_state.rpc_id(1, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
 
 func report_finish(finish_time: float) -> void:
 	if not connected:
@@ -528,8 +535,18 @@ func rpc_welcome(p_seed: int, p_difficulty: int, p_team_mode: bool, p_lives: int
 
 @rpc("authority", "reliable", "call_local")
 func rpc_roster(roster: Dictionary, meta: Dictionary, p_seed: int, p_difficulty: int, p_team_mode: bool, p_lives: int) -> void:
-	players = roster
-	player_meta = meta
+	var clean_players: Dictionary = {}
+	for k in roster.keys():
+		clean_players[int(k)] = String(roster[k])
+	var clean_meta: Dictionary = {}
+	for k in meta.keys():
+		clean_meta[int(k)] = meta[k]
+	for old_pid in remote_states.keys().duplicate():
+		if not clean_players.has(int(old_pid)):
+			remote_states.erase(old_pid)
+			peer_left.emit(int(old_pid))
+	players = clean_players
+	player_meta = clean_meta
 	seed_value = p_seed
 	difficulty = p_difficulty
 	team_mode = p_team_mode
@@ -551,7 +568,13 @@ func rpc_begin_race(p_seed: int, p_difficulty: int, p_team_mode: bool, p_lives: 
 	team_mode = p_team_mode
 	lives_limit = clampi(p_lives, 0, 99)
 	if not meta.is_empty():
-		player_meta = meta
+		var clean_meta: Dictionary = {}
+		for k in meta.keys():
+			var pid := int(k)
+			clean_meta[pid] = meta[k]
+			if meta[k] is Dictionary:
+				players[pid] = String(meta[k].get("name", players.get(pid, "Climber")))
+		player_meta = clean_meta
 	standings.clear()
 	forfeited.clear()
 	conceded.clear()
@@ -560,11 +583,7 @@ func rpc_begin_race(p_seed: int, p_difficulty: int, p_team_mode: bool, p_lives: 
 	_announced_conceders.clear()
 	race_started.emit(seed_value, difficulty, team_mode, lives_limit)
 
-@rpc("any_peer", "unreliable")
-func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
-	var peer_id := multiplayer.get_remote_sender_id()
-	if peer_id == 0:
-		return
+func _store_remote_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float, is_conceded: bool, concede_time: float) -> void:
 	var meta := get_peer_meta(peer_id)
 	remote_states[peer_id] = {
 		"position": position,
@@ -581,6 +600,27 @@ func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, fini
 		"conceded": is_conceded,
 		"concede_time": concede_time,
 	}
+
+@rpc("any_peer", "unreliable")
+func rpc_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
+	var peer_id := multiplayer.get_remote_sender_id()
+	if peer_id == 0:
+		return
+	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+	# Star topology (SteamMultiplayerPeer & ENet): clients only connect to host (peer 1),
+	# so the host explicitly relays each client's state to every other connected client.
+	if is_host or multiplayer.get_unique_id() == 1:
+		for raw_pid in multiplayer.get_peers():
+			var target_id := int(raw_pid)
+			if target_id == 1 or target_id == peer_id:
+				continue
+			rpc_relay_state.rpc_id(target_id, peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
+
+@rpc("authority", "unreliable")
+func rpc_relay_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
+	if peer_id == 0 or peer_id == multiplayer.get_unique_id():
+		return
+	_store_remote_state(peer_id, position, yaw, depth, finished, finish_time, is_spectating, is_forfeited, checkpoint_depth, is_conceded, concede_time)
 
 @rpc("any_peer", "reliable")
 func rpc_finish(finish_time: float) -> void:

@@ -47,6 +47,10 @@ var scorecard_accum := 0.0
 var spectate_camera: Camera3D = null
 var spectate_yaw := 0.0
 var spectate_pitch := -0.35
+var show_player_names := true
+var _spectate_origin_pos := Vector3.ZERO
+var _spectate_origin_yaw := 0.0
+var _has_spectate_origin := false
 var _last_heal_msg_seen := false
 var _surrender_button: Button = null
 var _return_lobby_button: Button = null
@@ -117,7 +121,15 @@ func _bind_steam_when_ready() -> void:
 	_log("Steam is not active. Direct lobbies are still available.")
 
 func _input(event: InputEvent) -> void:
-	if not mod_ready or not race_active or not spectating:
+	if not mod_ready or not race_active:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
+		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
+			show_player_names = not show_player_names
+			_apply_ghost_name_visibility()
+			ui.show_toast("Player names: %s" % ("ON" if show_player_names else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
+			return
+	if not spectating:
 		return
 	if event.is_action_pressed("ioa_escape") and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
 		_open_spectator_pause_menu()
@@ -434,6 +446,9 @@ func _begin_local_race(seed_value: int, difficulty: int, is_team_mode: bool = fa
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
+	_has_spectate_origin = false
+	_spectate_origin_pos = Vector3.ZERO
+	_spectate_origin_yaw = 0.0
 	deaths = 0
 	race_time = 0.0
 	countdown = 3.0
@@ -536,6 +551,7 @@ func _update_race(delta: float) -> void:
 	if not local_finished and not local_conceded and local_role == "climber" and not local_forfeited and world.has_method("check_finish") and world.check_finish(climber.global_position):
 		_on_local_finish()
 	if showing_results:
+		_silence_climber_audio()
 		_sync_and_draw_ghosts(delta, climber)
 		_refresh_results()
 		_release_menu_input()
@@ -893,9 +909,10 @@ func _make_ghost(player_name: String, team: int = 0) -> Node3D:
 	label.name = "NameLabel"
 	label.text = player_name
 	label.position = Vector3(0.0, 2.0, 0.0)
-	label.font_size = 28
-	label.outline_size = 10
+	label.font_size = 22
+	label.outline_size = 6
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.visible = show_player_names
 	root.add_child(label)
 	return root
 
@@ -903,19 +920,28 @@ func _update_ghost_label(ghost: Node3D, pname: String, depth: float, is_fin: boo
 	var lbl := ghost.get_node_or_null("NameLabel")
 	if not (lbl is Label3D):
 		return
+	lbl.visible = show_player_names
 	var team_prefix := ("[%s] " % TEAM_NAMES[team % 2]) if race_team_mode else ""
 	var col: Color = TEAM_COLORS[team % 2] if race_team_mode else Color(1.0, 0.94, 0.78)
 	lbl.modulate = col
 	if spectating:
 		lbl.no_depth_test = true
 		lbl.fixed_size = true
-		lbl.pixel_size = 0.0028
+		lbl.pixel_size = 0.0012
 		lbl.text = "%s%s\n%s" % [team_prefix, pname, "FINISHED" if is_fin else "%dm" % int(depth)]
 	else:
 		lbl.no_depth_test = false
 		lbl.fixed_size = false
-		lbl.pixel_size = 0.005
+		lbl.pixel_size = 0.0032
 		lbl.text = "%s%s" % [team_prefix, pname]
+
+func _apply_ghost_name_visibility() -> void:
+	for peer_id in ghosts.keys():
+		var ghost: Node3D = ghosts.get(peer_id)
+		if ghost and is_instance_valid(ghost):
+			var lbl := ghost.get_node_or_null("NameLabel")
+			if lbl is Label3D:
+				lbl.visible = show_player_names
 
 func _drop_ghost(peer_id: int) -> void:
 	var ghost = ghosts.get(peer_id)
@@ -940,17 +966,11 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	ui.menu_panel.visible = false
 	ui.results_box.visible = false
 
-	# Freeze & hide local climber without freeing it (so GameAudio / engine references stay valid).
+	# Freeze, silence, and park local climber safely above the cavern roof so GameAudio
+	# never loops freefall wind and centipedes can never target or bite it.
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
-		climber.visible = false
-		climber.set_physics_process(false)
-		climber.set_process(false)
-		climber.set_process_input(false)
-		climber.set_process_unhandled_input(false)
-		if climber is CollisionObject3D:
-			climber.collision_layer = 0
-			climber.collision_mask = 0
+		_silence_and_park_climber(climber)
 		var cam_node := _find_camera3d(climber)
 		if cam_node != null:
 			cam_node.current = false
@@ -973,8 +993,76 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
 
-	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  Tab scorecard  •  Esc menu")
+	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  N names  •  Tab scorecard  •  Esc menu")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _safe_park_position() -> Vector3:
+	var world := get_tree().current_scene
+	var top_y := 64.0
+	if world and world.get("layout") is Dictionary:
+		top_y = float(world.layout.get("top_y", 64.0))
+	return Vector3(0.0, top_y + 180.0, 0.0)
+
+func _silence_climber_audio() -> void:
+	if not Game:
+		return
+	var ga := Game.get_node_or_null("GameAudio")
+	if ga == null:
+		return
+	for sfx_name in [
+		"HighSpeedWindSound",
+		"PlayerBit",
+		"PlayerDamaged_HIGH_DAMAGE",
+		"PlayerDamaged_LETHAL_DAMAGE",
+		"PlayerDamaged_SMALL_DAMAGE",
+		"Heartbeat",
+		"Breathing",
+		"BigBreath",
+		"SmallBump",
+		"RopeWhileActive",
+		"RopeMaxTension",
+		"RopeSlide",
+		"PlayerCrawling",
+		"RopeClimpUp",
+	]:
+		var player := ga.get_node_or_null(sfx_name)
+		if (player is AudioStreamPlayer or player is AudioStreamPlayer3D) and player.playing:
+			player.stop()
+
+func _silence_and_park_climber(climber: Node3D) -> void:
+	if climber == null or not is_instance_valid(climber):
+		return
+	climber.visible = false
+	climber.set_physics_process(false)
+	climber.set_process(false)
+	climber.set_process_input(false)
+	climber.set_process_unhandled_input(false)
+	var rope := climber.get_node_or_null("Rope")
+	if rope:
+		rope.set_physics_process(false)
+		rope.set_process(false)
+	if climber is CollisionObject3D:
+		climber.collision_layer = 0
+		climber.collision_mask = 0
+	if climber is CharacterBody3D:
+		climber.velocity = Vector3.ZERO
+	if climber.get("LastVelocity") != null:
+		climber.set("LastVelocity", Vector3.ZERO)
+	if climber.get("AirVelocity") != null:
+		climber.set("AirVelocity", Vector3.ZERO)
+	if climber.get("physics_process_velocity_last_frame") != null:
+		climber.set("physics_process_velocity_last_frame", Vector3.ZERO)
+	if climber.get("additional_velocity_next_frame") != null:
+		climber.set("additional_velocity_next_frame", Vector3.ZERO)
+	if climber.get("last_y_velocity_on_last_processed_move_result") != null:
+		climber.set("last_y_velocity_on_last_processed_move_result", 0.0)
+	if climber.get("player_audio_enabled") != null:
+		climber.set("player_audio_enabled", false)
+	var hmax := float(climber.get("healthMax")) if climber.get("healthMax") != null else 100.0
+	climber.health = hmax
+	climber.lethalDamageHandled = false
+	climber.global_position = _safe_park_position()
+	_silence_climber_audio()
 
 func _find_camera3d(root_node: Node) -> Camera3D:
 	if root_node is Camera3D:
@@ -1024,11 +1112,19 @@ func _update_spectator_camera(delta: float) -> void:
 	if Game.climber and is_instance_valid(Game.climber):
 		if Game.climber.visible:
 			Game.climber.visible = false
+		if Game.climber is CharacterBody3D and Game.climber.velocity.length_squared() > 0.0001:
+			Game.climber.velocity = Vector3.ZERO
+		if Game.climber.get("LastVelocity") != null:
+			Game.climber.set("LastVelocity", Vector3.ZERO)
+		var park_pos := _safe_park_position()
+		if Game.climber.global_position.distance_squared_to(park_pos) > 4.0:
+			Game.climber.global_position = park_pos
 		var hud_node := Game.climber.get_node_or_null("Hud")
 		if hud_node is CanvasLayer:
 			for hc in hud_node.get_children():
 				if hc is Control and hc.name != "PauseMenuUi" and hc.visible:
 					hc.visible = false
+	_silence_climber_audio()
 	if not spectate_camera.current:
 		spectate_camera.current = true
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -1144,6 +1240,10 @@ func _on_results_spectate() -> void:
 	var world := get_tree().current_scene
 	if local_conceded and world and world.get("last_checkpoint") != null:
 		start_pos = Vector3(world.last_checkpoint) + Vector3(0.0, 5.0, 0.0)
+		start_yaw = _spectate_origin_yaw if _has_spectate_origin else 0.0
+	elif _has_spectate_origin:
+		start_pos = _spectate_origin_pos + Vector3(0.0, 5.0, 0.0)
+		start_yaw = _spectate_origin_yaw
 	elif Game.climber and is_instance_valid(Game.climber):
 		start_pos = Game.climber.global_position + Vector3(0.0, 5.0, 0.0)
 		start_yaw = Game.climber.global_rotation.y
@@ -1201,6 +1301,26 @@ func _on_player_conceded_announce(_peer_id: int, player_name: String, checkpoint
 	var msg := "%s%s ran out of lives at %dm checkpoint (survived %s)" % [player_name, tag, int(checkpoint_depth), time_str]
 	ui.show_finish_announcement(msg, Color(1.0, 0.48, 0.44, 1.0))
 
+func _set_results_backdrop_camera(pos: Vector3, yaw: float) -> void:
+	var world := get_tree().current_scene
+	if world == null or world.name != "AshRaceWorld":
+		return
+	if Game.climber and is_instance_valid(Game.climber):
+		var cam_node := _find_camera3d(Game.climber)
+		if cam_node != null:
+			cam_node.current = false
+	_clear_spectate_camera()
+	spectate_camera = Camera3D.new()
+	spectate_camera.name = "AshRaceSpectatorCamera"
+	spectate_camera.far = 4500.0
+	spectate_camera.fov = 80.0
+	world.add_child(spectate_camera)
+	spectate_camera.global_position = pos
+	spectate_yaw = yaw
+	spectate_pitch = -0.35
+	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
+	spectate_camera.current = true
+
 func _on_local_finish() -> void:
 	if local_finished or local_conceded or countdown > 0.0 or local_role != "climber" or local_forfeited:
 		return
@@ -1209,8 +1329,11 @@ func _on_local_finish() -> void:
 	local_finish_time = race_time
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
-		climber.health = maxf(float(climber.health), 1.0)
-		climber.lethalDamageHandled = false
+		_spectate_origin_pos = climber.global_position
+		_spectate_origin_yaw = climber.global_rotation.y
+		_has_spectate_origin = true
+		_silence_and_park_climber(climber)
+		_set_results_backdrop_camera(_spectate_origin_pos + Vector3(0.0, 3.5, 0.0), _spectate_origin_yaw)
 	_play_ember_pickup_sound()
 	if practice_run or not net.connected:
 		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time, "team": local_team}]
@@ -1228,13 +1351,13 @@ func _on_local_concede() -> void:
 	showing_results = true
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
-		climber.velocity = Vector3.ZERO
-		climber.health = maxf(float(climber.health), 1.0)
-		climber.lethalDamageHandled = false
-		climber.set_physics_process(false)
-		climber.set_process(false)
+		_spectate_origin_pos = climber.global_position
+		_spectate_origin_yaw = climber.global_rotation.y
+		_has_spectate_origin = true
 		if climber.hud:
 			climber.hud.unset_to_black()
+		_silence_and_park_climber(climber)
+		_set_results_backdrop_camera(_spectate_origin_pos + Vector3(0.0, 3.5, 0.0), _spectate_origin_yaw)
 	if practice_run or not net.connected:
 		net.conceded[1] = {
 			"name": net.local_name(),
@@ -1344,6 +1467,9 @@ func _end_race_session() -> void:
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
+	_has_spectate_origin = false
+	_spectate_origin_pos = Vector3.ZERO
+	_spectate_origin_yaw = 0.0
 	practice_run = false
 	menu_button = null
 	_clear_spectate_camera()

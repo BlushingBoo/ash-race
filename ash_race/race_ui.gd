@@ -157,9 +157,9 @@ func _ready() -> void:
 	# Spectate controls hint bar along bottom center.
 	spectator_hint = PanelContainer.new()
 	spectator_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	spectator_hint.offset_left = -260
+	spectator_hint.offset_left = -310
 	spectator_hint.offset_top = -36
-	spectator_hint.offset_right = 260
+	spectator_hint.offset_right = 310
 	spectator_hint.offset_bottom = -10
 	spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sh_style := StyleBoxFlat.new()
