@@ -638,9 +638,70 @@ func _trigger_checkpoint(idx: int) -> void:
 	last_checkpoint = stand
 	checkpoint_reached.emit(stand)
 
+func _finish_palette(difficulty: int) -> Dictionary:
+	match difficulty:
+		2:
+			# Nightmare: deep, dramatic purple sanctum glow.
+			return {
+				"outer_beam": Color(0.38, 0.06, 0.78, 0.36),
+				"inner_beam": Color(0.68, 0.22, 1.0, 0.70),
+				"ring": Color(0.56, 0.12, 0.95, 0.86),
+				"brazier_color": Color(0.68, 0.12, 1.18),
+				"brazier_energy": 5.2,
+				"brazier_range": 34.0,
+				"hall_color": Color(0.52, 0.08, 1.08),
+				"hall_energy": 7.4,
+				"hall_range": 84.0,
+				"beacon_color": Color(0.84, 0.14, 1.50),
+				"beacon_energy": 9.2,
+				"beacon_range": 150.0,
+				"beacon_y": 18.0,
+				"spot_color": Color(0.76, 0.24, 1.0),
+				"spot_energy": 28.0,
+			}
+		0:
+			# Cinder: aggressive First Kiln opening crimson-red lighting (exact ViperPit OmniLight3D13 tone).
+			return {
+				"outer_beam": Color(0.92, 0.06, 0.02, 0.40),
+				"inner_beam": Color(1.0, 0.20, 0.05, 0.76),
+				"ring": Color(1.0, 0.12, 0.03, 0.90),
+				"brazier_color": Color(2.15, 0.18, 0.0),
+				"brazier_energy": 5.8,
+				"brazier_range": 36.0,
+				"hall_color": Color(2.25, 0.20, 0.0),
+				"hall_energy": 8.0,
+				"hall_range": 96.0,
+				"beacon_color": Color(2.4233, 0.2308, 0.0),
+				"beacon_energy": 11.587,
+				"beacon_range": 218.0,
+				"beacon_y": 26.0,
+				"spot_color": Color(1.85, 0.20, 0.04),
+				"spot_energy": 30.0,
+			}
+		_:
+			# Ash: classic warm ember-gold finish beacon.
+			return {
+				"outer_beam": Color(0.88, 0.36, 0.05, 0.32),
+				"inner_beam": Color(0.98, 0.62, 0.14, 0.65),
+				"ring": Color(0.95, 0.50, 0.09, 0.82),
+				"brazier_color": Color(1.0, 0.56, 0.16),
+				"brazier_energy": 4.2,
+				"brazier_range": 28.0,
+				"hall_color": Color(0.95, 0.46, 0.14),
+				"hall_energy": 5.5,
+				"hall_range": 64.0,
+				"beacon_color": Color(1.0, 0.60, 0.20),
+				"beacon_energy": 6.5,
+				"beacon_range": 92.0,
+				"beacon_y": 11.0,
+				"spot_color": Color(1.0, 0.72, 0.34),
+				"spot_energy": 26.0,
+			}
+
 func _add_finish() -> void:
 	var finish_pos: Vector3 = layout["finish_position"]
 	var finish_r: float = float(layout.get("finish_radius", 18.0))
+	var pal: Dictionary = _finish_palette(int(layout.get("difficulty", 1)))
 
 	var finish_root := Node3D.new()
 	finish_root.name = "FinishGoal"
@@ -661,7 +722,7 @@ func _add_finish() -> void:
 			finish_root
 		)
 
-	# Towering rich ember-gold vertical light shaft (normal alpha blend so PSX dithering keeps warm amber color!).
+	# Towering vertical light shaft (normal alpha blend so PSX dithering preserves difficulty color).
 	var outer_beam := MeshInstance3D.new()
 	var outer_cyl := CylinderMesh.new()
 	outer_cyl.top_radius = 0.85
@@ -676,7 +737,7 @@ func _add_finish() -> void:
 	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	outer_mat.albedo_color = Color(0.88, 0.36, 0.05, 0.32)
+	outer_mat.albedo_color = pal["outer_beam"]
 	outer_beam.material_override = outer_mat
 	finish_root.add_child(outer_beam)
 
@@ -694,11 +755,11 @@ func _add_finish() -> void:
 	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	inner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	inner_mat.albedo_color = Color(0.98, 0.62, 0.14, 0.65)
+	inner_mat.albedo_color = pal["inner_beam"]
 	inner_beam.material_override = inner_mat
 	finish_root.add_child(inner_beam)
 
-	# Glowing ember-amber floor ring outlining the exact circular finish trigger boundary.
+	# Glowing floor ring outlining the exact circular finish trigger boundary.
 	var ring_mesh := MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = finish_r - 0.42
@@ -711,7 +772,7 @@ func _add_finish() -> void:
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(0.95, 0.50, 0.09, 0.82)
+	ring_mat.albedo_color = pal["ring"]
 	ring_mesh.material_override = ring_mat
 	finish_root.add_child(ring_mesh)
 
@@ -721,32 +782,33 @@ func _add_finish() -> void:
 		var marker_pos := Vector3(cos(a) * finish_r, 0.0, sin(a) * finish_r)
 		_spawn_scene(KILN_SCENE, marker_pos, Vector3(0.0, -a, 0.0), Vector3(0.58, 0.55, 0.58), finish_root)
 		var mlight := OmniLight3D.new()
-		mlight.light_color = Color(1.0, 0.56, 0.16)
-		mlight.light_energy = 4.2
-		mlight.omni_range = 28.0
+		mlight.light_color = pal["brazier_color"]
+		mlight.light_energy = float(pal["brazier_energy"])
+		mlight.omni_range = float(pal["brazier_range"])
 		mlight.position = marker_pos + Vector3(0.0, 3.2, 0.0)
 		finish_root.add_child(mlight)
 
 	for i in 4:
 		var a := TAU * float(i) / 4.0 + PI * 0.25
 		var hall_light := OmniLight3D.new()
-		hall_light.light_color = Color(0.95, 0.46, 0.14)
-		hall_light.light_energy = 5.5
-		hall_light.omni_range = 64.0
+		hall_light.light_color = pal["hall_color"]
+		hall_light.light_energy = float(pal["hall_energy"])
+		hall_light.omni_range = float(pal["hall_range"])
 		hall_light.position = Vector3(cos(a) * 42.0, 18.0, sin(a) * 42.0)
 		finish_root.add_child(hall_light)
 
-	# Bright warm central amber illumination + overhead pool lighting the entire circular finish dais.
+	# Central illumination beacon + overhead pool lighting the entire circular finish dais.
 	var beacon := OmniLight3D.new()
-	beacon.light_color = Color(1.0, 0.60, 0.20)
-	beacon.light_energy = 6.5
-	beacon.omni_range = 92.0
-	beacon.position = Vector3(0.0, 11.0, 0.0)
+	beacon.name = "FinishBeaconLight"
+	beacon.light_color = pal["beacon_color"]
+	beacon.light_energy = float(pal["beacon_energy"])
+	beacon.omni_range = float(pal["beacon_range"])
+	beacon.position = Vector3(0.0, float(pal["beacon_y"]), 0.0)
 	finish_root.add_child(beacon)
 
 	var pool := SpotLight3D.new()
-	pool.light_color = Color(1.0, 0.72, 0.34)
-	pool.light_energy = 26.0
+	pool.light_color = pal["spot_color"]
+	pool.light_energy = float(pal["spot_energy"])
 	pool.spot_range = 44.0
 	pool.spot_angle = 68.0
 	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
