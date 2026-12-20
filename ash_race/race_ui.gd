@@ -239,7 +239,7 @@ func _ready() -> void:
 	progress_graph.anchor_right = 1.0
 	progress_graph.anchor_top = 0.21
 	progress_graph.anchor_bottom = 0.79
-	progress_graph.offset_left = -30
+	progress_graph.offset_left = -34
 	progress_graph.offset_top = 0
 	progress_graph.offset_right = -6
 	progress_graph.offset_bottom = 0
@@ -615,8 +615,14 @@ class ColorDotControl extends Control:
 
 
 class ProgressGraphControl extends Control:
-	const TEAM_RING_COLORS := [Color(1.0, 0.56, 0.34, 0.95), Color(0.55, 0.80, 1.0, 0.95)]
+	const TEAM_RING_COLORS := [Color(1.0, 0.44, 0.18, 1.0), Color(0.38, 0.78, 1.0, 1.0)]
+	const MEDAL_RING_COLORS := [
+		Color(1.0, 0.82, 0.18, 1.0),  # 1st - Gold
+		Color(0.84, 0.88, 0.94, 1.0), # 2nd - Silver
+		Color(0.82, 0.48, 0.22, 1.0), # 3rd - Bronze
+	]
 	const CHECKPOINT_ARROW_COLOR := Color(0.45, 0.92, 0.88, 0.96)
+	const LOCAL_ARROW_COLOR := Color(0.96, 0.95, 0.92, 0.96)
 
 	var _total_depth: float = 2500.0
 	var _checkpoint_depths: Array = []
@@ -631,6 +637,14 @@ class ProgressGraphControl extends Control:
 		_team_mode = is_team_mode
 		_local_cp_depth = local_cp_depth
 		queue_redraw()
+
+	func _ring_color_for_entry(e: Dictionary) -> Color:
+		if _team_mode:
+			return TEAM_RING_COLORS[int(e.get("team", 0)) % 2]
+		var place := int(e.get("place", 0))
+		if place >= 1 and place <= 3:
+			return MEDAL_RING_COLORS[place - 1]
+		return Color(0.0, 0.0, 0.0, 0.0)
 
 	func _draw() -> void:
 		var w := size.x
@@ -670,13 +684,13 @@ class ProgressGraphControl extends Control:
 			var lcp_ratio := clampf(_local_cp_depth / _total_depth, 0.0, 1.0)
 			var lcp_y := track_top + lcp_ratio * track_h
 			draw_line(Vector2(track_x - 4.0, lcp_y), Vector2(track_x + 4.0, lcp_y), CHECKPOINT_ARROW_COLOR, 1.6, true)
-			var cp_tip := Vector2(track_x - 5.5, lcp_y)
+			var cp_tip := Vector2(track_x - 6.0, lcp_y)
 			draw_polygon(
-				PackedVector2Array([cp_tip + Vector2(1.0, 0.0), cp_tip + Vector2(-4.5, -3.5), cp_tip + Vector2(-4.5, 3.5)]),
+				PackedVector2Array([cp_tip + Vector2(1.0, 0.0), cp_tip + Vector2(-5.0, -3.6), cp_tip + Vector2(-5.0, 3.6)]),
 				PackedColorArray([Color(0.02, 0.04, 0.04, 0.85)])
 			)
 			draw_polygon(
-				PackedVector2Array([cp_tip, cp_tip + Vector2(-3.5, -2.5), cp_tip + Vector2(-3.5, 2.5)]),
+				PackedVector2Array([cp_tip, cp_tip + Vector2(-4.0, -2.6), cp_tip + Vector2(-4.0, 2.6)]),
 				PackedColorArray([CHECKPOINT_ARROW_COLOR])
 			)
 
@@ -695,7 +709,6 @@ class ProgressGraphControl extends Control:
 				var ratio := clampf(d / _total_depth, 0.0, 1.0)
 				var center := Vector2(track_x, track_top + ratio * track_h)
 				var base_col: Color = e.get("color", Color(0.92, 0.86, 0.74))
-				var team_idx := int(e.get("team", 0)) % 2
 
 				if is_out:
 					var mcol := Color(0.68, 0.56, 0.54, 0.85)
@@ -703,21 +716,23 @@ class ProgressGraphControl extends Control:
 					draw_line(center + Vector2(-2.5, 2.5), center + Vector2(2.5, -2.5), mcol, 1.3, true)
 					continue
 
-				var radius := 4.0 if pass_local else 3.2
-				draw_circle(center, radius + 1.0, Color(0.02, 0.02, 0.02, 0.90))
-				draw_circle(center, radius, base_col)
+				var radius := 3.6 if pass_local else 3.3
+				var ring_col := _ring_color_for_entry(e)
+				if ring_col.a > 0.0:
+					draw_circle(center, radius + 2.0, Color(0.02, 0.02, 0.02, 0.92))
+					draw_circle(center, radius + 1.1, ring_col)
+					draw_circle(center, radius - 0.1, base_col)
+				else:
+					draw_circle(center, radius + 1.0, Color(0.02, 0.02, 0.02, 0.92))
+					draw_circle(center, radius, base_col)
+
 				if pass_local:
-					draw_arc(center, radius + 1.0, 0.0, TAU, 16, Color(1.0, 0.96, 0.80, 0.95), 1.2, true)
-					var tip := Vector2(track_x + 5.5, center.y)
+					var tip := Vector2(track_x + 6.0, center.y)
 					draw_polygon(
-						PackedVector2Array([tip + Vector2(-1.0, 0.0), tip + Vector2(4.5, -3.5), tip + Vector2(4.5, 3.5)]),
+						PackedVector2Array([tip + Vector2(-1.0, 0.0), tip + Vector2(5.0, -3.6), tip + Vector2(5.0, 3.6)]),
 						PackedColorArray([Color(0.02, 0.02, 0.02, 0.85)])
 					)
 					draw_polygon(
-						PackedVector2Array([tip, tip + Vector2(3.5, -2.5), tip + Vector2(3.5, 2.5)]),
-						PackedColorArray([Color(1.0, 0.95, 0.72, 0.95)])
+						PackedVector2Array([tip, tip + Vector2(4.0, -2.6), tip + Vector2(4.0, 2.6)]),
+						PackedColorArray([LOCAL_ARROW_COLOR])
 					)
-				elif is_fin:
-					draw_arc(center, radius + 0.9, 0.0, TAU, 16, Color(0.98, 0.84, 0.36, 0.95), 1.1, true)
-				elif _team_mode:
-					draw_arc(center, radius + 0.9, 0.0, TAU, 16, TEAM_RING_COLORS[team_idx], 1.1, true)
