@@ -548,8 +548,10 @@ func _update_race(delta: float) -> void:
 			world.arm_finish()
 		return
 
-	if not get_tree().paused:
+	if not get_tree().paused or (not practice_run and net.connected):
 		race_time += delta
+	if not practice_run and net.connected and net.is_host:
+		net.set_host_race_time(race_time)
 	if world.has_method("update_opening_lighting"):
 		world.update_opening_lighting(race_time)
 
@@ -615,8 +617,14 @@ func _intercept_heal_toast(climber: Node) -> void:
 func _compute_live_rankings() -> Dictionary:
 	var my_id := 1 if (practice_run or not net.connected) else multiplayer.get_unique_id()
 	var finished_map: Dictionary = {}
-	for row in net.standings:
-		finished_map[int(row["id"])] = row
+	var finish_order_map: Dictionary = {}
+	for i in net.standings.size():
+		var row: Dictionary = net.standings[i]
+		var fid := int(row["id"])
+		finished_map[fid] = row
+		finish_order_map[fid] = i
+	if local_finished and finished_map.has(my_id):
+		local_finish_time = float(finished_map[my_id]["time"])
 
 	var seen_ids: Dictionary = {}
 	if not practice_run and net.connected:
@@ -660,7 +668,7 @@ func _compute_live_rankings() -> Dictionary:
 			cp_depth = local_concede_checkpoint if local_conceded else local_checkpoint_depth
 			if local_finished:
 				is_fin = true
-				fin_time = local_finish_time
+				fin_time = float(finished_map[pid]["time"]) if finished_map.has(pid) else local_finish_time
 			if local_conceded:
 				is_conceded = true
 				concede_time = local_concede_time
@@ -706,6 +714,7 @@ func _compute_live_rankings() -> Dictionary:
 			"depth": depth,
 			"checkpoint_depth": cp_depth,
 			"finished": is_fin,
+			"finish_order": int(finish_order_map.get(pid, 999999)),
 			"time": fin_time,
 			"conceded": is_conceded,
 			"concede_time": concede_time,
@@ -715,7 +724,7 @@ func _compute_live_rankings() -> Dictionary:
 		})
 
 	# Sort racers:
-	# 1. Finished racers (time asc)
+	# 1. Finished racers (official host arrival order, then time asc)
 	# 2. Active climbers (ranked by live depth) & Out-of-lives conceded racers (ranked by checkpoint_depth);
 	#    ties between conceded racers at the same checkpoint are broken by longest survival time (concede_time desc).
 	# 3. Manually surrendered racers (forfeit depth desc).
@@ -725,6 +734,10 @@ func _compute_live_rankings() -> Dictionary:
 		if a_fin != b_fin:
 			return a_fin
 		if a_fin and b_fin:
+			var a_ord := int(a["finish_order"])
+			var b_ord := int(b["finish_order"])
+			if a_ord != b_ord:
+				return a_ord < b_ord
 			return float(a["time"]) < float(b["time"])
 		var a_ff := bool(a["forfeited"])
 		var b_ff := bool(b["forfeited"])
@@ -888,10 +901,14 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 		var cp_send := local_concede_checkpoint if local_conceded else local_checkpoint_depth
 		net.send_state(pos, yaw, depth, local_finished, local_finish_time, spectating, local_forfeited, cp_send, local_conceded, local_concede_time)
 
+	var finished_ids: Dictionary = {}
+	for row in net.standings:
+		finished_ids[int(row["id"])] = true
+
 	for peer_id in net.remote_states.keys():
 		var pid := int(peer_id)
 		var state: Dictionary = net.remote_states[peer_id]
-		var is_peer_hidden := String(state.get("role", "climber")) == "spectator" or bool(state.get("spectating", false)) or bool(state.get("forfeited", false)) or bool(state.get("conceded", false)) or bool(net.conceded.has(pid))
+		var is_peer_hidden := String(state.get("role", "climber")) == "spectator" or bool(state.get("spectating", false)) or bool(state.get("finished", false)) or finished_ids.has(pid) or bool(state.get("forfeited", false)) or bool(state.get("conceded", false)) or bool(net.conceded.has(pid))
 		var ghost: Node3D = ghosts.get(pid)
 		if is_peer_hidden:
 			if ghost and is_instance_valid(ghost):

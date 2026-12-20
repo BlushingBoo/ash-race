@@ -38,6 +38,7 @@ var _pending_code: String = ""
 var _searching := false
 var _announced_finishers: Dictionary = {}
 var _announced_conceders: Dictionary = {}
+var _host_race_time: float = 0.0
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -265,7 +266,11 @@ func start_race() -> void:
 	remote_states.clear()
 	_announced_finishers.clear()
 	_announced_conceders.clear()
+	_host_race_time = 0.0
 	rpc_begin_race.rpc(seed_value, difficulty, team_mode, lives_limit, player_meta)
+
+func set_host_race_time(t: float) -> void:
+	_host_race_time = maxf(0.0, t)
 
 func send_state(position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool = false, is_forfeited: bool = false, checkpoint_depth: float = 0.0, is_conceded: bool = false, concede_time: float = 0.0) -> void:
 	if not connected:
@@ -441,13 +446,21 @@ func _record_finish(peer_id: int, player_name: String, finish_time: float) -> vo
 		return
 	if forfeited.has(peer_id) or conceded.has(peer_id):
 		return
+	# Use the host's authoritative monotonic clock in multiplayer and preserve strict arrival order
+	# so a player who paused or loaded slower can never jump ahead of someone who finished earlier.
+	var official_time := finish_time
+	if connected and (is_host or multiplayer.get_unique_id() == 1) and _host_race_time > 0.0:
+		official_time = _host_race_time
+	if not standings.is_empty():
+		var prev_time := float(standings[standings.size() - 1]["time"])
+		if official_time <= prev_time:
+			official_time = prev_time + 0.001
 	standings.append({
 		"id": peer_id,
 		"name": player_name,
-		"time": finish_time,
+		"time": official_time,
 		"team": int(meta.get("team", 0)),
 	})
-	standings.sort_custom(func(a, b): return float(a["time"]) < float(b["time"]))
 	rpc_standings.rpc(standings)
 
 func _record_concede(peer_id: int, player_name: String, checkpoint_depth: float, survival_time: float) -> void:
@@ -459,10 +472,13 @@ func _record_concede(peer_id: int, player_name: String, checkpoint_depth: float,
 	var meta := get_peer_meta(peer_id)
 	if String(meta.get("role", "climber")) == "spectator":
 		return
+	var official_time := survival_time
+	if connected and (is_host or multiplayer.get_unique_id() == 1) and _host_race_time > 0.0:
+		official_time = _host_race_time
 	conceded[peer_id] = {
 		"name": player_name,
 		"checkpoint_depth": maxf(0.0, checkpoint_depth),
-		"time": maxf(0.0, survival_time),
+		"time": maxf(0.0, official_time),
 		"team": int(meta.get("team", 0)),
 	}
 	if connected:
