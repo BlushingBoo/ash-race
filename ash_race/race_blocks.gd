@@ -21,29 +21,29 @@ var _biome_shell_mat: ShaderMaterial = null
 # - tint: clean subtle hue tint echoing the biome's dominant material palette
 # - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (Dungeon_Wall_04)]
 const BIOME_WALL_STYLES := {
-	"sanctum_cloister": {"dark": 0.98, "tint": Color(0.95, 0.95, 1.00), "w": [0.00, 0.00, 0.00, 0.54]},
-	"outer_abyss": {"dark": 0.90, "tint": Color(0.96, 0.90, 0.90), "w": [0.58, 0.00, 0.00, 0.00]},
-	"central_monolith": {"dark": 0.88, "tint": Color(0.92, 0.89, 1.00), "w": [0.54, 0.00, 0.00, 0.16]},
-	"shattered_collapse": {"dark": 0.92, "tint": Color(0.98, 0.93, 0.89), "w": [0.56, 0.10, 0.00, 0.00]},
-	"root_labyrinth": {"dark": 0.92, "tint": Color(0.88, 0.98, 0.86), "w": [0.00, 0.00, 0.70, 0.00]},
-	"spire_chasm": {"dark": 0.88, "tint": Color(0.97, 0.89, 0.90), "w": [0.60, 0.00, 0.00, 0.00]},
-	"void_chasm": {"dark": 0.82, "tint": Color(0.88, 0.90, 1.00), "w": [0.62, 0.00, 0.00, 0.00]},
-	"cantilever_shelves": {"dark": 0.96, "tint": Color(0.99, 0.95, 0.91), "w": [0.22, 0.36, 0.00, 0.00]},
-	"split_canyon": {"dark": 0.93, "tint": Color(0.97, 0.91, 0.95), "w": [0.18, 0.00, 0.00, 0.48]},
-	"sunken_warren": {"dark": 0.90, "tint": Color(0.96, 0.90, 0.92), "w": [0.08, 0.00, 0.00, 0.64]},
-	"balcony_chasm": {"dark": 0.95, "tint": Color(0.97, 0.92, 0.93), "w": [0.00, 0.00, 0.00, 0.50]},
-	"bar_spike_abyss": {"dark": 0.84, "tint": Color(0.96, 0.87, 0.88), "w": [0.66, 0.00, 0.00, 0.00]},
-	"ash_dunes": {"dark": 1.00, "tint": Color(1.00, 0.95, 0.87), "w": [0.00, 0.64, 0.00, 0.00]},
-	"buried_sand_shrine": {"dark": 0.96, "tint": Color(0.99, 0.93, 0.86), "w": [0.00, 0.68, 0.00, 0.10]},
-	"twin_rim_canyon": {"dark": 0.94, "tint": Color(0.90, 0.98, 0.90), "w": [0.12, 0.00, 0.58, 0.00]},
-	"spindle_catwalks": {"dark": 0.92, "tint": Color(0.90, 0.93, 1.00), "w": [0.28, 0.00, 0.00, 0.40]},
-	"obelisk_cloister_ring": {"dark": 0.94, "tint": Color(0.93, 0.90, 1.00), "w": [0.00, 0.00, 0.00, 0.60]},
-	"glacier_slide": {"dark": 0.92, "tint": Color(0.88, 0.94, 1.00), "w": [0.52, 0.00, 0.00, 0.12]},
-	"corkscrew_descent": {"dark": 0.92, "tint": Color(0.96, 0.90, 0.96), "w": [0.16, 0.00, 0.00, 0.52]},
-	"overhang_traverse": {"dark": 0.90, "tint": Color(0.89, 0.94, 1.00), "w": [0.56, 0.00, 0.00, 0.12]},
-	"hallway_chimney": {"dark": 0.90, "tint": Color(0.92, 0.93, 0.98), "w": [0.00, 0.00, 0.00, 0.64]},
-	"stairwell_gauntlet": {"dark": 0.93, "tint": Color(0.94, 0.92, 0.97), "w": [0.00, 0.00, 0.00, 0.60]},
-	"chute_funnel": {"dark": 0.85, "tint": Color(0.95, 0.89, 0.90), "w": [0.62, 0.00, 0.00, 0.00]},
+	"sanctum_cloister": {"dark": 0.96, "tint": Color(0.95, 0.95, 1.00), "w": [0.00, 0.00, 0.00, 0.54]},
+	"outer_abyss": {"dark": 0.72, "tint": Color(0.94, 0.86, 0.86), "w": [0.58, 0.00, 0.00, 0.00]},
+	"central_monolith": {"dark": 0.70, "tint": Color(0.90, 0.86, 0.98), "w": [0.54, 0.00, 0.00, 0.18]},
+	"shattered_collapse": {"dark": 0.84, "tint": Color(0.98, 0.92, 0.88), "w": [0.54, 0.12, 0.00, 0.00]},
+	"root_labyrinth": {"dark": 0.82, "tint": Color(0.86, 0.97, 0.84), "w": [0.00, 0.00, 0.72, 0.00]},
+	"spire_chasm": {"dark": 0.70, "tint": Color(0.95, 0.86, 0.88), "w": [0.60, 0.00, 0.00, 0.00]},
+	"void_chasm": {"dark": 0.58, "tint": Color(0.84, 0.86, 0.98), "w": [0.64, 0.00, 0.00, 0.00]},
+	"cantilever_shelves": {"dark": 0.92, "tint": Color(0.99, 0.95, 0.90), "w": [0.20, 0.38, 0.00, 0.00]},
+	"split_canyon": {"dark": 0.86, "tint": Color(0.96, 0.90, 0.94), "w": [0.18, 0.00, 0.00, 0.48]},
+	"sunken_warren": {"dark": 0.76, "tint": Color(0.94, 0.88, 0.90), "w": [0.10, 0.00, 0.00, 0.64]},
+	"balcony_chasm": {"dark": 0.92, "tint": Color(0.97, 0.92, 0.93), "w": [0.00, 0.00, 0.00, 0.50]},
+	"bar_spike_abyss": {"dark": 0.56, "tint": Color(0.92, 0.80, 0.82), "w": [0.72, 0.00, 0.00, 0.00]},
+	"ash_dunes": {"dark": 0.98, "tint": Color(1.00, 0.95, 0.86), "w": [0.00, 0.66, 0.00, 0.00]},
+	"buried_sand_shrine": {"dark": 0.92, "tint": Color(0.99, 0.92, 0.85), "w": [0.00, 0.68, 0.00, 0.12]},
+	"twin_rim_canyon": {"dark": 0.86, "tint": Color(0.89, 0.97, 0.89), "w": [0.12, 0.00, 0.58, 0.00]},
+	"spindle_catwalks": {"dark": 0.80, "tint": Color(0.88, 0.91, 0.98), "w": [0.30, 0.00, 0.00, 0.40]},
+	"obelisk_cloister_ring": {"dark": 0.84, "tint": Color(0.91, 0.88, 0.98), "w": [0.00, 0.00, 0.00, 0.60]},
+	"glacier_slide": {"dark": 0.82, "tint": Color(0.86, 0.93, 1.00), "w": [0.52, 0.00, 0.00, 0.12]},
+	"corkscrew_descent": {"dark": 0.82, "tint": Color(0.95, 0.89, 0.95), "w": [0.16, 0.00, 0.00, 0.52]},
+	"overhang_traverse": {"dark": 0.72, "tint": Color(0.86, 0.91, 0.98), "w": [0.58, 0.00, 0.00, 0.12]},
+	"hallway_chimney": {"dark": 0.78, "tint": Color(0.91, 0.92, 0.97), "w": [0.00, 0.00, 0.00, 0.64]},
+	"stairwell_gauntlet": {"dark": 0.84, "tint": Color(0.93, 0.91, 0.96), "w": [0.00, 0.00, 0.00, 0.60]},
+	"chute_funnel": {"dark": 0.64, "tint": Color(0.93, 0.84, 0.86), "w": [0.66, 0.00, 0.00, 0.00]},
 }
 
 # Exact canonical campaign material resources directly from idols_of_ash.pck:
@@ -109,7 +109,7 @@ func configure_biome_shell(biome_zones: Array, top_y: float, bottom_y: float) ->
 			elif depth >= d1:
 				st = BIOME_WALL_STYLES.get(String(bz.get("biome", "")), default_style)
 		var tint: Color = st["tint"]
-		var dark_m: float = clampf(float(st["dark"]), 0.76, 1.00)
+		var dark_m: float = clampf(float(st["dark"]), 0.52, 1.00)
 		var w: Array = st["w"]
 		raw_row0[i] = Color(tint.r, tint.g, tint.b, dark_m)
 		raw_row1[i] = Color(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
@@ -186,55 +186,117 @@ vec3 triplanar_rgb(sampler2D t, vec3 p, vec3 w) {
 		 + texture(t, p.xy).rgb * w.z;
 }
 
+vec3 triplanar_rot_rgb(sampler2D t, vec3 p, vec3 w) {
+	// 37-degree rotated UV sampling at non-commensurate scale to kill repeating wallpaper grids on huge walls.
+	const float c = 0.7986355;
+	const float s = 0.6018150;
+	vec2 uvx = vec2(p.z * c - p.y * s, p.z * s + p.y * c);
+	vec2 uvy = vec2(p.x * c - p.z * s, p.x * s + p.z * c);
+	vec2 uvz = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+	return texture(t, uvx).rgb * w.x
+		 + texture(t, uvy).rgb * w.y
+		 + texture(t, uvz).rgb * w.z;
+}
+
+float hash31(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float vnoise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	vec3 u = f * f * (3.0 - 2.0 * f);
+	float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+	float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+	float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+	float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+	float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+	float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+	float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+	float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+	float nx00 = mix(n000, n100, u.x);
+	float nx10 = mix(n010, n110, u.x);
+	float nx01 = mix(n001, n101, u.x);
+	float nx11 = mix(n011, n111, u.x);
+	return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+}
+
+float fbm3(vec3 p) {
+	float v = 0.0;
+	v += 0.56 * vnoise3(p);
+	v += 0.29 * vnoise3(p * 2.07 + vec3(19.1, 7.3, 31.7));
+	v += 0.15 * vnoise3(p * 4.21 + vec3(5.7, 43.9, 13.3));
+	return v;
+}
+
 void fragment() {
 	vec3 w = pow(abs(normalize(v_world_nrm)), vec3(4.0));
 	w /= max(dot(w, vec3(1.0)), 0.0001);
 
 	vec3 p_main = v_world_pos * 0.07;
+	vec3 p_alt = v_world_pos * 0.043 + vec3(3.17, 1.91, 5.43);
 	vec3 p_det = v_world_pos * 0.02;
-	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
+
+	// True non-repeating 3D domain-warped FBM mask so large cavern walls & center spikes never show tiling bands.
+	vec3 warp = vec3(
+		vnoise3(v_world_pos * 0.011 + vec3(11.4, 3.2, 27.8)),
+		vnoise3(v_world_pos * 0.011 + vec3(41.7, 19.5, 6.1)),
+		vnoise3(v_world_pos * 0.011 + vec3(23.2, 53.1, 14.9))
+	) * 1.45;
+	float macro_n = fbm3(v_world_pos * vec3(0.014, 0.019, 0.014) + warp);
+	float detail_n = fbm3(v_world_pos * 0.041 + warp * 0.6 + vec3(7.1, 13.7, 29.3));
+	float patch_mask = smoothstep(0.30, 0.72, macro_n * 0.72 + detail_n * 0.28);
+	float tile_break = smoothstep(0.26, 0.74, detail_n);
+
+	// Blend base Wall_04 with a subtle rotated low-frequency octave so huge walls stay crisp without grid tiling.
+	vec3 base_a = triplanar_rgb(tex_base, p_main, w);
+	vec3 base_b = triplanar_rot_rgb(tex_base, p_alt, w);
+	vec3 base_c = mix(base_a, base_b, tile_break * 0.36);
 	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
 
 	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
 	vec4 row0 = texture(biome_lut, vec2(u, 0.25));
 	vec4 row1 = texture(biome_lut, vec2(u, 0.75));
 	vec3 biome_tint = row0.rgb;
-	float dark_mul = clamp(row0.a, 0.76, 1.00);
+	float dark_mul = clamp(row0.a, 0.52, 1.00);
 
-	// Low-frequency organic strata mask (in Shell_Colorized's actual linear luminance range) for biome weathering patches.
-	float strata = dot(triplanar_rgb(tex_detail, v_world_pos * 0.013 + vec3(0.37, 0.19, 0.61), w), vec3(0.3333));
-	float patch_mask = smoothstep(0.025, 0.155, strata);
-	float layer_mask = mix(0.38, 1.0, patch_mask);
-
-	// Match native Wall_04.tres exact linear albedo (0.8005 sRGB = 0.605 lin) and SUB detail weathering (~0.114 lin pre-metallic).
-	vec3 wall_col = max(base_c * 0.605 - det_c * (0.45 * patch_mask), base_c * 0.24);
+	// Match native Wall_04.tres / Rock_02.tres dark grounded stone tone without overpowering interior architecture.
+	vec3 wall_col = max(base_c * 0.52 - det_c * (0.48 * patch_mask), base_c * 0.20);
 
 	float w_sum = row1.r + row1.g + row1.b + row1.a;
 	if (w_sum > 0.005) {
 		vec3 sec_acc = vec3(0.0);
-		// Normalize each native secondary texture to Wall_04.tres's pre-SUB linear band (~0.135-0.148 lin).
+		// Dual-scale rotated sampling per secondary texture kills repeating stone/brick grids on 100m+ cliffs.
 		if (row1.r > 0.005) {
-			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.45 * row1.r;
+			vec3 dr = mix(triplanar_rgb(tex_dark_rock, p_main, w), triplanar_rot_rgb(tex_dark_rock, p_alt, w), tile_break * 0.48);
+			sec_acc += dr * 0.36 * row1.r;
 		}
 		if (row1.g > 0.005) {
-			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 1.65 * row1.g;
+			vec3 sd = mix(triplanar_rgb(tex_sand, v_world_pos * 0.085, w), triplanar_rot_rgb(tex_sand, v_world_pos * 0.051 + vec3(2.3, 4.1, 1.7), w), tile_break * 0.48);
+			sec_acc += sd * 1.35 * row1.g;
 		}
 		if (row1.b > 0.005) {
-			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.74 * row1.b;
+			vec3 ms = mix(triplanar_rgb(tex_moss, p_main, w), triplanar_rot_rgb(tex_moss, p_alt, w), tile_break * 0.48);
+			sec_acc += ms * 0.64 * row1.b;
 		}
 		if (row1.a > 0.005) {
-			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 4.40 * row1.a;
+			vec3 dg = mix(triplanar_rgb(tex_dungeon, p_main, w), triplanar_rot_rgb(tex_dungeon, p_alt, w), tile_break * 0.55);
+			sec_acc += dg * 3.85 * row1.a;
 		}
 		vec3 sec_raw = sec_acc / w_sum;
-		vec3 sec_col = max(sec_raw - det_c * (0.38 * patch_mask), sec_raw * 0.35);
-		float blend_f = clamp(w_sum, 0.0, 0.76) * layer_mask;
+		vec3 sec_col = max(sec_raw - det_c * (0.40 * patch_mask), sec_raw * 0.32);
+		// Wide organic island mask (0.08..0.94) so secondary rock/masonry weathers in natural non-repeating patches.
+		float layer_mask = mix(0.08, 0.94, patch_mask);
+		float blend_f = clamp(w_sum, 0.0, 0.78) * layer_mask;
 		wall_col = mix(wall_col, sec_col, blend_f);
 	}
 
-	float organic_dark = clamp(dark_mul * mix(0.92, 1.04, patch_mask), 0.74, 1.02);
+	float organic_dark = clamp(dark_mul * mix(0.84, 1.06, patch_mask), 0.44, 1.02);
 	ALBEDO = wall_col * biome_tint * organic_dark;
 	ROUGHNESS = 1.0;
-	METALLIC = 0.48;
+	METALLIC = 0.46;
 	SPECULAR = 0.0;
 }
 """
