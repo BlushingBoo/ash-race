@@ -123,12 +123,15 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 	if btype != "brazier_pillar" and btype != "iron_cage_ring":
 		return
 
-	var col: Color = light_spec.get("color", Color(1.0, 0.60, 0.22))
-	# Hard guard: keep teal/cyan strictly reserved for checkpoint kilns & Pyrelights!
+	var col: Color = light_spec.get("color", Color(0.76, 0.38, 0.68))
+	# Hard guard: keep teal/cyan strictly reserved for checkpoint kilns & Pyrelights,
+	# and keep yellowish-orange strictly reserved for health pickups!
 	if col.g > 0.45 and col.b > 0.45 and col.r < 0.35:
-		col = Color(1.0, 0.60, 0.22)
-	var energy: float = clampf(float(light_spec.get("energy", 2.2)), 0.8, 3.8)
-	var rng_m: float = clampf(float(light_spec.get("range", 20.0)), 8.0, 28.0)
+		col = Color(0.56, 0.34, 0.92)
+	elif col.r > 0.78 and col.g > 0.40 and col.b < 0.38:
+		col = Color(0.86, 0.24, 0.42)
+	var energy: float = clampf(float(light_spec.get("energy", 1.05)), 0.45, 1.65)
+	var rng_m: float = clampf(float(light_spec.get("range", 78.0)), 36.0, 140.0)
 
 	_ensure_brazier_assets()
 
@@ -151,7 +154,7 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 		dish.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(dish)
 
-	# Recessed matte glowing coal bed (kept below LUT clip threshold so it glows warm color, NOT clipped white!).
+	# Recessed matte glowing coal bed (kept subtle so it never mimics bright health pickups).
 	var coal := MeshInstance3D.new()
 	coal.mesh = _brazier_coal_mesh
 	coal.position = Vector3(0.0, 0.32 if btype == "iron_cage_ring" else 0.02, 0.0)
@@ -159,7 +162,7 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 	coal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var cmat := StandardMaterial3D.new()
 	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.albedo_color = Color(col.r * 0.46, col.g * 0.46, col.b * 0.46)
+	cmat.albedo_color = Color(col.r * 0.36, col.g * 0.36, col.b * 0.36)
 	coal.material_override = cmat
 	holder.add_child(coal)
 
@@ -167,7 +170,7 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 	omni.light_color = col
 	omni.light_energy = energy
 	omni.omni_range = rng_m
-	omni.omni_attenuation = 1.3
+	omni.omni_attenuation = 0.85
 	omni.shadow_enabled = false
 	omni.position = Vector3(0.0, 0.95 if btype == "iron_cage_ring" else 0.55, 0.0)
 	holder.add_child(omni)

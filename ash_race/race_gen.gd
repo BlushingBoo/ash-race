@@ -170,31 +170,33 @@ const NEEDS_CANONICAL_STONE_MAT := [
 	"res://Art/BlockoutMeshes/Structure_02_L_B.glb",
 ]
 
-# Subtle non-teal biome accent light colors (teal/cyan stays strictly unique to checkpoints!).
+# Distinct ambient biome light colors:
+# - Teal/cyan stays strictly reserved for checkpoint kilns & Pyrelights!
+# - Yellowish-orange/amber stays strictly reserved for health pickups & the golden finish!
 const BIOME_LIGHTS := {
-	"sanctum_cloister": Color(1.0, 0.84, 0.52),
-	"outer_abyss": Color(0.95, 0.44, 0.16),
-	"central_monolith": Color(0.58, 0.28, 0.96),
-	"shattered_collapse": Color(0.95, 0.36, 0.12),
-	"root_labyrinth": Color(0.68, 0.88, 0.22),
-	"spire_chasm": Color(0.95, 0.22, 0.10),
-	"void_chasm": Color(0.62, 0.50, 0.95),
-	"cantilever_shelves": Color(1.0, 0.60, 0.22),
-	"split_canyon": Color(1.0, 0.64, 0.24),
-	"sunken_warren": Color(0.92, 0.46, 0.28),
-	"balcony_chasm": Color(1.0, 0.68, 0.30),
-	"bar_spike_abyss": Color(1.0, 0.30, 0.08),
-	"ash_dunes": Color(1.0, 0.72, 0.26),
-	"buried_sand_shrine": Color(1.0, 0.76, 0.30),
-	"twin_rim_canyon": Color(0.98, 0.56, 0.18),
-	"spindle_catwalks": Color(1.0, 0.66, 0.26),
-	"obelisk_cloister_ring": Color(0.94, 0.78, 0.42),
-	"glacier_slide": Color(1.0, 0.58, 0.20),
-	"corkscrew_descent": Color(0.96, 0.46, 0.24),
-	"overhang_traverse": Color(1.0, 0.68, 0.26),
-	"hallway_chimney": Color(0.96, 0.54, 0.20),
-	"stairwell_gauntlet": Color(1.0, 0.62, 0.22),
-	"chute_funnel": Color(0.98, 0.48, 0.14),
+	"sanctum_cloister": Color(0.76, 0.74, 0.92),
+	"outer_abyss": Color(0.90, 0.16, 0.24),
+	"central_monolith": Color(0.58, 0.26, 0.96),
+	"shattered_collapse": Color(0.88, 0.14, 0.20),
+	"root_labyrinth": Color(0.36, 0.80, 0.30),
+	"spire_chasm": Color(0.92, 0.14, 0.28),
+	"void_chasm": Color(0.42, 0.36, 0.94),
+	"cantilever_shelves": Color(0.74, 0.36, 0.82),
+	"split_canyon": Color(0.84, 0.30, 0.56),
+	"sunken_warren": Color(0.82, 0.22, 0.38),
+	"balcony_chasm": Color(0.86, 0.38, 0.52),
+	"bar_spike_abyss": Color(0.94, 0.14, 0.18),
+	"ash_dunes": Color(0.84, 0.36, 0.44),
+	"buried_sand_shrine": Color(0.80, 0.32, 0.58),
+	"twin_rim_canyon": Color(0.46, 0.82, 0.34),
+	"spindle_catwalks": Color(0.46, 0.56, 0.94),
+	"obelisk_cloister_ring": Color(0.70, 0.46, 0.92),
+	"glacier_slide": Color(0.38, 0.50, 0.94),
+	"corkscrew_descent": Color(0.80, 0.28, 0.72),
+	"overhang_traverse": Color(0.48, 0.58, 0.92),
+	"hallway_chimney": Color(0.62, 0.66, 0.88),
+	"stairwell_gauntlet": Color(0.72, 0.40, 0.78),
+	"chute_funnel": Color(0.92, 0.16, 0.24),
 }
 
 var _active_biome: String = ""
@@ -298,6 +300,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var pickups: Array = []
 	var checkpoints: Array = []
 	var centipede_spawns: Array = []
+	var ambient_lights: Array = []
 
 	_add_visible_shell(pieces, shell)
 
@@ -368,6 +371,21 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		_daisy_chain_biome(pieces, shell, rng, biome, eff_axis, last_stand, stand, last_angle, bay_angle, bay, bonus_spots)
 		_sculpt_biome_walls(pieces, shell, rng, biome, eff_axis, bay_angle, y, bay, spawn_angle)
 
+		# Occasional standalone ambient cavern lights (low intensity, broad reach) giving each biome
+		# its own subtle color wash independent of landmark braziers!
+		if bay % 3 == 1:
+			var amb_a := fposmod(eff_axis + rng.randf_range(-0.9, 0.9), TAU)
+			var amb_wr := _wall_radius(shell, amb_a, y - 6.0)
+			var amb_cr := _core_radius(shell, amb_a, y - 6.0)
+			var amb_r := lerpf(amb_cr, amb_wr, 0.52) if amb_cr > 2.0 else amb_wr * rng.randf_range(0.18, 0.36)
+			var amb_sc := _shell_center(shell, y - 6.0)
+			ambient_lights.append({
+				"position": Vector3(amb_sc.x + cos(amb_a) * amb_r, y + rng.randf_range(-10.0, 12.0), amb_sc.y + sin(amb_a) * amb_r),
+				"color": _biome_light_color(biome),
+				"energy": rng.randf_range(0.72, 1.02),
+				"range": clampf(amb_wr * 1.12, 105.0, 165.0),
+			})
+
 		# Blue Pyrelight checkpoints ONLY here (nowhere else in the world).
 		# Spacing scales with difficulty: Ash 230m, Nightmare 345m (~33% fewer), Cinder 460m (50% fewer).
 		if depth_now - last_checkpoint_depth >= cp_every:
@@ -426,6 +444,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 		"centipede": spec["centipede"],
 		"centipede_spawns": centipede_spawns,
 		"pieces": pieces,
+		"ambient_lights": ambient_lights,
 		"pickups": pickups,
 		"checkpoints": checkpoints,
 		# Climber's capsule is centered at origin (feet at -0.785); deck top sits at spawn_stand.y - 0.60, so +0.75 puts feet cleanly ~0.55m above the flat deck.
@@ -2145,7 +2164,7 @@ func _bay_split_canyon(pieces: Array, shell: Dictionary, rng: RandomNumberGenera
 	_fluted_chute_between(pieces, exp_hi + Vector3(0.0, -2.0, 0.0), exp_lo, 1.32)
 	pieces.append(_piece_v(PROC_BASALT, exp_lo + Vector3(0.0, 0.2, 0.0), Vector3(0.0, _yaw_radial(exp_b), 0.0), Vector3(1.6, 2.2, 1.6)))
 	if bay % 3 == 1:
-		_grounded_brazier(pieces, exp_hi + Vector3(0.0, 0.2, 0.0), _yaw_radial(exp_a), "split_canyon", 2.2, 20.0, Color(0.98, 0.26, 0.10))
+		_grounded_brazier(pieces, exp_hi + Vector3(0.0, 0.2, 0.0), _yaw_radial(exp_a), "split_canyon", 2.2, 20.0, Color(0.94, 0.14, 0.22))
 	bonus_spots.append(exp_hi + Vector3(0.0, 0.6, 0.0))
 
 	# Every 2nd bay, a planked crossover catwalk spans the central canyon chasm so racers can switch lanes!
@@ -3087,7 +3106,7 @@ func _hero_twin_gate_crossing(pieces: Array, shell: Dictionary, rng: RandomNumbe
 	pieces.append(_piece_v(TOWER_02, gate_a + tangent * 10.0 + Vector3(0.0, 0.5, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(4.0, 4.2, 4.0)))
 	_grounded_brazier(pieces, gate_a + Vector3(0.0, 0.4, 0.0), _yaw_radial(angle), "split_canyon", 2.5, 22.0)
 	pieces.append(_piece_v(PROC_BASALT, gate_b - tangent * 10.0 + Vector3(0.0, 0.8, 0.0), Vector3(0.0, _yaw_radial(opp), 0.0), Vector3(2.0, 2.4, 2.0)))
-	_grounded_brazier(pieces, gate_b + Vector3(0.0, 0.4, 0.0), _yaw_radial(opp), "split_canyon", 2.5, 22.0, Color(0.98, 0.26, 0.10))
+	_grounded_brazier(pieces, gate_b + Vector3(0.0, 0.4, 0.0), _yaw_radial(opp), "split_canyon", 2.5, 22.0, Color(0.94, 0.14, 0.22))
 
 	# Upper wide arched crossing + monumental Bridge.glb frame + lower fast ribbed iron express crossing.
 	_viaduct_span(pieces, rng, gate_a + tangent * 12.0, gate_b + tangent * 12.0 + Vector3(0.0, 14.0, 0.0), 15.0, 6.2, true, 0.0)
@@ -3936,14 +3955,17 @@ func _balcony_at(pieces: Array, wall_pt: Vector3, outward_dir: Vector3, length_s
 	return p
 
 func _biome_light_color(biome: String) -> Color:
-	return BIOME_LIGHTS.get(biome, Color(1.0, 0.64, 0.24))
+	return BIOME_LIGHTS.get(biome, Color(0.76, 0.38, 0.68))
 
 func _with_light(piece: Dictionary, col: Color, energy: float = 2.3, range_m: float = 20.0) -> Dictionary:
-	# Only attaches to physically grounded light blocks (proc:brazier_pillar & proc:iron_cage_ring).
+	# Convert legacy punchy landmark parameters into wide-range, softer ambient washes so biome lights
+	# tint surrounding rock and structures broadly without mimicking bright pickups!
+	var soft_energy := clampf(energy * 0.44, 0.65, 1.35)
+	var wide_range := clampf(range_m * 3.6, 68.0, 118.0)
 	piece["light"] = {
 		"color": col,
-		"energy": energy,
-		"range": range_m,
+		"energy": soft_energy,
+		"range": wide_range,
 	}
 	return piece
 

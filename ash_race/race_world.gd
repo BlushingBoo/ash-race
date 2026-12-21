@@ -86,6 +86,7 @@ func build(p_layout: Dictionary) -> void:
 		var kiln_pos: Vector3 = entry["kiln"] if entry is Dictionary else stand_pos
 		var yaw: float = float(entry.get("yaw", 0.0)) if entry is Dictionary else 0.0
 		var angle: float = float(entry.get("angle", 0.0)) if entry is Dictionary else 0.0
+		var center: Vector2 = entry.get("center", Vector2.ZERO) if entry is Dictionary else Vector2.ZERO
 		var flowers: Array = entry.get("flowers", []) if entry is Dictionary else []
 		checkpoints.append(stand_pos)
 		_checkpoint_entries.append({
@@ -93,6 +94,7 @@ func build(p_layout: Dictionary) -> void:
 			"kiln": kiln_pos,
 			"yaw": yaw,
 			"angle": angle,
+			"center": center,
 			"flowers": flowers,
 		})
 
@@ -100,6 +102,8 @@ func build(p_layout: Dictionary) -> void:
 	_add_closed_collision()
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
+	for amb in layout.get("ambient_lights", []):
+		_spawn_ambient_light(amb)
 	for pickup_position in layout["pickups"]:
 		_spawn_pickup(pickup_position)
 	for idx in _checkpoint_entries.size():
@@ -373,6 +377,25 @@ func _spawn_piece(piece: Dictionary) -> void:
 			blocks_l.attach_grounded_brazier_light(node, piece["light"])
 	if node != null and path == "proc:brazier_pillar":
 		_ground_braziers.append(node)
+
+func _spawn_ambient_light(amb: Dictionary) -> void:
+	if amb.is_empty():
+		return
+	var col: Color = amb.get("color", Color(0.68, 0.42, 0.86))
+	# Keep teal/cyan unique to checkpoints and yellowish-orange unique to health pickups.
+	if col.g > 0.45 and col.b > 0.45 and col.r < 0.35:
+		col = Color(0.56, 0.34, 0.92)
+	elif col.r > 0.78 and col.g > 0.40 and col.b < 0.38:
+		col = Color(0.86, 0.24, 0.42)
+	var omni := OmniLight3D.new()
+	omni.name = "BiomeAmbientWash"
+	omni.position = amb["position"]
+	omni.light_color = col
+	omni.light_energy = clampf(float(amb.get("energy", 0.85)), 0.45, 1.25)
+	omni.omni_range = clampf(float(amb.get("range", 130.0)), 80.0, 175.0)
+	omni.omni_attenuation = 0.75
+	omni.shadow_enabled = false
+	add_child(omni)
 
 func _ground_surface_props() -> void:
 	var space := get_world_3d().direct_space_state
