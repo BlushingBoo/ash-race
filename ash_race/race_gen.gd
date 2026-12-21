@@ -234,7 +234,7 @@ const SHORT_BIOMES := [
 const BIOME_SPECS := {
 	"sanctum_cloister": {"span": 420.0, "bay_mul": 0.96, "radius_mul": 0.88, "wall_ribs": 3, "dress": 5, "chaos": 0.0, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "medium", "family": "ruin"},
 	"outer_abyss": {"span": 420.0, "bay_mul": 1.16, "radius_mul": 1.04, "wall_ribs": 3, "dress": 3, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "gallery_vs_chute", "density": "sparse", "family": "abyss", "ring_ok": true},
-	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "radius_mul": 0.78, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "offset_core", "density": "dense", "family": "core"},
+	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "radius_mul": 0.78, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "offset_core", "density": "dense", "family": "core"},
 	"shattered_collapse": {"span": 420.0, "bay_mul": 1.02, "radius_mul": 0.90, "wall_ribs": 3, "dress": 5, "chaos": 0.55, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "landslide_vs_scar", "density": "medium", "family": "ruin", "slant_ok": true},
 	"root_labyrinth": {"span": 420.0, "bay_mul": 0.82, "radius_mul": 0.66, "wall_ribs": 5, "dress": 6, "chaos": 0.18, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "canopy_vs_drop", "density": "dense", "family": "core"},
 	"spire_chasm": {"span": 420.0, "bay_mul": 1.12, "radius_mul": 0.96, "wall_ribs": 3, "dress": 4, "chaos": 0.14, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "fangs_vs_chute", "density": "medium", "family": "ruin", "ring_ok": true},
@@ -1518,6 +1518,92 @@ func _viaduct_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vec
 			else:
 				_grounded_arch(pieces, ARCHES[rng.randi_range(0, ARCHES.size() - 1)], pt, arch_yaw, width, 1.0, chaos, rng)
 
+func _broken_end_cap(pieces: Array, rng: RandomNumberGenerator, tip: Vector3, from_pt: Vector3, scale_mul: float = 1.0) -> void:
+	var dir := tip - from_pt
+	var yaw := atan2(-dir.z, dir.x) if dir.length_squared() > 0.01 else rng.randf_range(0.0, TAU)
+	var rot := Vector3(rng.randf_range(-0.28, 0.28), yaw + rng.randf_range(-0.35, 0.35), rng.randf_range(-0.32, 0.32))
+	pieces.append(_piece_v(PROC_SLAB, tip + Vector3(0.0, -0.8, 0.0), rot, Vector3(0.95, 0.85, 0.95) * scale_mul))
+
+func _varied_box_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, width: float, thickness: float, break_chance: float = 0.58, roll_chaos: float = 0.0) -> void:
+	if a.distance_to(b) < 22.0 or rng.randf() >= break_chance:
+		_box_between(pieces, a, b, width, thickness, roll_chaos)
+		return
+	var roll := rng.randf()
+	if roll < 0.52:
+		# Broken off in the middle: both wall/core stubs jut outward with a dramatic sheared gap between them.
+		var ta := rng.randf_range(0.24, 0.40)
+		var tb := rng.randf_range(0.24, 0.40)
+		var tip_a := a.lerp(b, ta) + Vector3(0.0, rng.randf_range(-1.6, 0.4), 0.0)
+		var tip_b := b.lerp(a, tb) + Vector3(0.0, rng.randf_range(-1.6, 0.4), 0.0)
+		_box_between(pieces, a, tip_a, width, thickness, roll_chaos, 2.0)
+		_box_between(pieces, b, tip_b, width, thickness, roll_chaos, 2.0)
+		if rng.randf() < 0.65:
+			_broken_end_cap(pieces, rng, tip_a, a, clampf(width / 13.0, 0.75, 1.35))
+	elif roll < 0.76:
+		# Side-A sheared cantilever stub (far side collapsed completely).
+		var tip_a := a.lerp(b, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-2.4, 0.3), 0.0)
+		_box_between(pieces, a, tip_a, width, thickness, roll_chaos, 2.0)
+		_broken_end_cap(pieces, rng, tip_a, a, clampf(width / 13.0, 0.75, 1.35))
+	else:
+		# Side-B sheared cantilever stub (near side collapsed completely).
+		var tip_b := b.lerp(a, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-2.4, 0.3), 0.0)
+		_box_between(pieces, b, tip_b, width, thickness, roll_chaos, 2.0)
+		_broken_end_cap(pieces, rng, tip_b, b, clampf(width / 13.0, 0.75, 1.35))
+
+func _varied_viaduct_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, width: float, thickness: float, with_arches: bool = false, chaos: float = 0.0, break_chance: float = 0.52) -> void:
+	if a.distance_to(b) < 26.0 or rng.randf() >= break_chance:
+		_viaduct_span(pieces, rng, a, b, width, thickness, with_arches, chaos)
+		return
+	var roll := rng.randf()
+	if roll < 0.54:
+		var tip_a := a.lerp(b, rng.randf_range(0.25, 0.41)) + Vector3(0.0, rng.randf_range(-1.4, 0.2), 0.0)
+		var tip_b := b.lerp(a, rng.randf_range(0.25, 0.41)) + Vector3(0.0, rng.randf_range(-1.4, 0.2), 0.0)
+		_viaduct_span(pieces, rng, a, tip_a, width, thickness, false, maxf(chaos, 0.08))
+		_viaduct_span(pieces, rng, b, tip_b, width, thickness, false, maxf(chaos, 0.08))
+		_broken_end_cap(pieces, rng, tip_a, a, clampf(width / 14.0, 0.85, 1.35))
+	elif roll < 0.77:
+		var tip_a := a.lerp(b, rng.randf_range(0.38, 0.62)) + Vector3(0.0, rng.randf_range(-2.0, 0.2), 0.0)
+		_viaduct_span(pieces, rng, a, tip_a, width, thickness, with_arches, maxf(chaos, 0.08))
+		_broken_end_cap(pieces, rng, tip_a, a, clampf(width / 14.0, 0.85, 1.35))
+	else:
+		var tip_b := b.lerp(a, rng.randf_range(0.38, 0.62)) + Vector3(0.0, rng.randf_range(-2.0, 0.2), 0.0)
+		_viaduct_span(pieces, rng, b, tip_b, width, thickness, with_arches, maxf(chaos, 0.08))
+		_broken_end_cap(pieces, rng, tip_b, b, clampf(width / 14.0, 0.85, 1.35))
+
+func _varied_truss_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, cross_scale: float = 1.0, break_chance: float = 0.56) -> void:
+	if a.distance_to(b) < 20.0 or rng.randf() >= break_chance:
+		_truss_between(pieces, a, b, cross_scale)
+		return
+	var roll := rng.randf()
+	if roll < 0.52:
+		var tip_a := a.lerp(b, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-2.8, -0.4), 0.0)
+		var tip_b := b.lerp(a, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-2.8, -0.4), 0.0)
+		_truss_between(pieces, a, tip_a, cross_scale)
+		_truss_between(pieces, b, tip_b, cross_scale)
+	elif roll < 0.76:
+		var tip_a := a.lerp(b, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-3.5, -0.5), 0.0)
+		_truss_between(pieces, a, tip_a, cross_scale)
+	else:
+		var tip_b := b.lerp(a, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-3.5, -0.5), 0.0)
+		_truss_between(pieces, b, tip_b, cross_scale)
+
+func _varied_catwalk_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, width_scale: float = 1.25, break_chance: float = 0.54) -> void:
+	if a.distance_to(b) < 18.0 or rng.randf() >= break_chance:
+		_catwalk_between(pieces, a, b, width_scale)
+		return
+	var roll := rng.randf()
+	if roll < 0.54:
+		var tip_a := a.lerp(b, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-1.4, -0.2), 0.0)
+		var tip_b := b.lerp(a, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-1.4, -0.2), 0.0)
+		_catwalk_between(pieces, a, tip_a, width_scale)
+		_catwalk_between(pieces, b, tip_b, width_scale)
+	elif roll < 0.77:
+		var tip_a := a.lerp(b, rng.randf_range(0.38, 0.62)) + Vector3(0.0, rng.randf_range(-1.8, -0.2), 0.0)
+		_catwalk_between(pieces, a, tip_a, width_scale)
+	else:
+		var tip_b := b.lerp(a, rng.randf_range(0.38, 0.62)) + Vector3(0.0, rng.randf_range(-1.8, -0.2), 0.0)
+		_catwalk_between(pieces, b, tip_b, width_scale)
+
 func _wall_abutment(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, y: float, prominence: float, size_mul: float = 1.0, cap_flat: bool = false, orderly: bool = false) -> Vector3:
 	var local_r := _wall_radius(shell, angle, y)
 	var eff_prom := minf(prominence, maxf(18.0, local_r * 0.44))
@@ -1816,8 +1902,8 @@ func _bay_sanctum_cloister(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 	var side_a := fposmod(angle + PI * 0.5, TAU)
 	var side_b := fposmod(angle - PI * 0.5, TAU)
 	var s_deck := _wall_abutment(pieces, shell, rng, side_a, y, 28.0, 1.1, false, true)
-	_viaduct_span(pieces, rng, mid, s_deck, 16.0, 6.4, true, 0.0)
-	_box_between(pieces, mid + Vector3(0.0, -5.0, 0.0), _wall_point(shell, side_b, y - 34.0, -10.0), 12.0, 7.5)
+	_varied_viaduct_span(pieces, rng, mid, s_deck, 16.0, 6.4, true, 0.0, 0.45)
+	_varied_box_span(pieces, rng, mid + Vector3(0.0, -5.0, 0.0), _wall_point(shell, side_b, y - 34.0, -10.0), 12.0, 7.5, 0.48)
 
 	var yaw := _yaw_radial(angle)
 	_monumental_plaza(pieces, rng, mid + Vector3(0.0, 0.4, 0.0), yaw, 3.4, 1)
@@ -1901,28 +1987,37 @@ func _bay_central_monolith(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 		pieces.append(_piece_v(GHOST_TOWERS[2], core_offset + Vector3(cos(angle + 1.5) * 18.0, y - 36.0, sin(angle + 1.5) * 18.0), Vector3(0.0, yaw + 0.8, 0.0), Vector3(1.1, 1.15, 1.1)))
 	_monumental_plaza(pieces, rng, center + Vector3(0.0, 0.4, 0.0), yaw, 3.3, 1)
 
-	var opp_balcony := core_offset + Vector3(-cos(angle) * 30.0, y - 14.0, -sin(angle) * 30.0)
+	var opp_balcony := core_offset + Vector3(-cos(angle + rng.randf_range(-0.35, 0.35)) * rng.randf_range(26.0, 34.0), y - rng.randf_range(10.0, 18.0), -sin(angle + rng.randf_range(-0.35, 0.35)) * rng.randf_range(26.0, 34.0))
 	_monumental_plaza(pieces, rng, opp_balcony + Vector3(0.0, 0.3, 0.0), yaw + PI, 2.6, 2)
-	_viaduct_span(pieces, rng, center + Vector3(0.0, -1.5, 0.0), opp_balcony + Vector3(0.0, -1.5, 0.0), 15.0, 5.8, false, 0.0)
-	pieces.append(_piece_v(RAMPS[3], center.lerp(opp_balcony, 0.5) + Vector3(0.0, -2.5, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(7.5, 5.0, 5.8)))
-
-	# Dense flying buttresses anchored heavily into the near wall (zone_axis), linked by a tight outer ring catwalk!
-	var spoke_rims: Array[Vector3] = []
-	for i in 3:
-		var spoke_a := fposmod(zone_axis + (float(i) - 1.0) * 1.15, TAU)
-		var wall_anchor := _wall_point(shell, spoke_a, y - 22.0 - float(i) * 4.0, -12.0)
-		var core_rim := core_offset + Vector3(cos(spoke_a) * 24.0, y - 4.0, sin(spoke_a) * 24.0)
-		_box_between(pieces, wall_anchor, core_rim, 12.0, 8.0)
-		var mid_ring := wall_anchor.lerp(core_rim, 0.45) + Vector3(0.0, 4.5, 0.0)
-		spoke_rims.append(mid_ring)
-		if i == 1:
-			var wall_deck := _wall_abutment(pieces, shell, rng, spoke_a, y - 8.0, 22.0, 1.0)
-			_viaduct_span(pieces, rng, core_rim + Vector3(0.0, 1.5, 0.0), wall_deck, 13.0, 5.4, true, 0.0)
-			bonus_spots.append(wall_deck + Vector3(0.0, 0.5, 0.0))
-	# Elevated perimeter catwalk weaving between flying buttresses inside the narrowed monolith chamber.
-	_catwalk_between(pieces, spoke_rims[0], spoke_rims[1], 1.45)
+	_varied_viaduct_span(pieces, rng, center + Vector3(0.0, -1.5, 0.0), opp_balcony + Vector3(0.0, -1.5, 0.0), 15.0, 5.8, false, 0.0, 0.42)
 	if bay % 2 == 0:
-		_catwalk_between(pieces, spoke_rims[1], spoke_rims[2], 1.45)
+		pieces.append(_piece_v(RAMPS[3], center.lerp(opp_balcony, 0.5) + Vector3(0.0, -2.5, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(7.5, 5.0, 5.8)))
+
+	# Rotating flying buttresses: vary count (2 or 3), rotate azimuth per bay, and break non-primary spokes
+	# in the middle or on one side so the central monolith never turns into a repetitive vertical ladder!
+	var spoke_rims: Array[Vector3] = []
+	var spoke_count := 3 if (bay % 3 != 1) else 2
+	var spoke_base := fposmod(zone_axis + float(bay) * 0.62 + rng.randf_range(-0.24, 0.24), TAU)
+	var intact_idx := bay % spoke_count
+	for i in spoke_count:
+		var spread := 1.25 if spoke_count == 3 else 1.65
+		var spoke_a := fposmod(spoke_base + (float(i) - float(spoke_count - 1) * 0.5) * spread + rng.randf_range(-0.18, 0.18), TAU)
+		var wall_anchor := _wall_point(shell, spoke_a, y - rng.randf_range(16.0, 28.0) - float(i) * 4.0, -12.0)
+		var core_rim := core_offset + Vector3(cos(spoke_a) * 24.0, y - rng.randf_range(2.0, 8.0), sin(spoke_a) * 24.0)
+		if i == intact_idx:
+			_box_between(pieces, wall_anchor, core_rim, 12.0, 8.0)
+			var wall_deck := _wall_abutment(pieces, shell, rng, spoke_a, y - 8.0, 22.0, 1.0)
+			_varied_viaduct_span(pieces, rng, core_rim + Vector3(0.0, 1.5, 0.0), wall_deck, 13.0, 5.4, true, 0.0, 0.35)
+			bonus_spots.append(wall_deck + Vector3(0.0, 0.5, 0.0))
+		else:
+			_varied_box_span(pieces, rng, wall_anchor, core_rim, 11.5, 7.5, 0.68, 0.06)
+		var mid_ring := wall_anchor.lerp(core_rim, rng.randf_range(0.38, 0.56)) + Vector3(0.0, 4.5, 0.0)
+		spoke_rims.append(mid_ring)
+	# Elevated perimeter catwalk (often broken into a grapple stub!) weaving between flying buttresses.
+	if spoke_rims.size() >= 2:
+		_varied_catwalk_span(pieces, rng, spoke_rims[0], spoke_rims[1], 1.45, 0.50)
+	if spoke_rims.size() >= 3 and bay % 2 == 0:
+		_varied_catwalk_span(pieces, rng, spoke_rims[1], spoke_rims[2], 1.45, 0.58)
 
 	bonus_spots.append(opp_balcony + Vector3(0.0, 0.8, 0.0))
 	_dress_structure(pieces, rng, center, angle, 26.0, 5, 0.04)
@@ -2167,19 +2262,21 @@ func _bay_split_canyon(pieces: Array, shell: Dictionary, rng: RandomNumberGenera
 		_grounded_brazier(pieces, exp_hi + Vector3(0.0, 0.2, 0.0), _yaw_radial(exp_a), "split_canyon", 2.2, 20.0, Color(0.94, 0.14, 0.22))
 	bonus_spots.append(exp_hi + Vector3(0.0, 0.6, 0.0))
 
-	# Every 2nd bay, a planked crossover catwalk spans the central canyon chasm so racers can switch lanes!
-	if bay % 2 == 0:
-		_catwalk_between(pieces, safe_hi + Vector3(0.0, 0.12, 0.0), exp_hi + Vector3(0.0, 0.12, 0.0), 1.9)
+	# Crossover catwalk spanning the central canyon chasm — alternates full bridge, center-broken gap, and sheared stubs!
+	if bay % 2 == 0 or rng.randf() < 0.35:
+		_varied_catwalk_span(pieces, rng, safe_hi + Vector3(0.0, 0.12, 0.0), exp_hi + Vector3(0.0, 0.12, 0.0), 1.9, 0.55)
 
-	# First-Kiln-style narrow cliffside rescue ledges along BOTH left & right flanks of the split
-	# (zone_axis ± PI/2) every ~16m vertically so players who slip off the main paths can always catch & climb!
+	# First-Kiln-style narrow cliffside rescue ledges along left & right flanks (irregular spacing & skipped tiers to avoid ladder rhythm).
 	for flank_sign in [-1.0, 1.0]:
 		var flank_base := fposmod(zone_axis + float(flank_sign) * (PI * 0.5), TAU)
+		var skip_tier := rng.randi_range(0, 2)
 		for tier in 3:
-			var zig := 0.24 if ((bay + tier) % 2 == 0) else -0.24
-			var la := fposmod(flank_base + zig + rng.randf_range(-0.08, 0.08), TAU)
-			var ly := y - 5.0 - float(tier) * 16.0 + rng.randf_range(-1.8, 1.8)
-			var jut := rng.randf_range(10.5, 14.5)
+			if tier == skip_tier and (bay + int(flank_sign > 0.0)) % 2 == 0:
+				continue
+			var zig := rng.randf_range(0.14, 0.34) * (1.0 if ((bay + tier) % 2 == 0) else -1.0)
+			var la := fposmod(flank_base + zig, TAU)
+			var ly := y - 5.0 - float(tier) * rng.randf_range(13.5, 18.5) + rng.randf_range(-3.0, 3.0)
+			var jut := rng.randf_range(9.5, 16.5)
 			var wall_in := _wall_point(shell, la, ly - 1.8, -12.0)
 			var shelf_out := _wall_point(shell, la, ly - 1.8, jut)
 			_box_between(pieces, wall_in, shelf_out, 6.2, 3.2, 0.04, 2.5)
@@ -2259,19 +2356,19 @@ func _bay_balcony_chasm(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 
 	# Root every balcony directly INTO the curved outer cavern wall along the arc, stepping gently down,
 	# and bridge consecutive balcony tips with raised planked catwalks (+0.22m proud so zero coplanar Z-clash!).
-	var tooth_count := 4
+	var tooth_count := rng.randi_range(2, 4)
 	var prev_tip := p_start
 	var mid_tip := p_start.lerp(p_end, 0.5)
 	for i in tooth_count:
 		var t := float(i + 1) / float(tooth_count + 1)
 		var ai := fposmod(a_start + arc_span * t, TAU)
-		var yi := y - 7.2 * t
+		var yi := y - 7.2 * t + rng.randf_range(-1.4, 1.4)
 		var inward_i := Vector3(-cos(ai), 0.0, -sin(ai))
-		var len_sc := 1.65 if i % 2 == 0 else 1.30
+		var len_sc := rng.randf_range(1.45, 1.85) if i % 2 == 0 else rng.randf_range(1.12, 1.42)
 		var wall_anchor := _wall_point(shell, ai, yi, -4.0)
 		_balcony_at(pieces, wall_anchor, inward_i, len_sc, 1.25)
 		var tip_pt := wall_anchor + inward_i * (10.5 * len_sc)
-		_catwalk_between(pieces, prev_tip + Vector3(0.0, 0.22, 0.0), tip_pt + Vector3(0.0, 0.22, 0.0), 1.65)
+		_varied_catwalk_span(pieces, rng, prev_tip + Vector3(0.0, 0.22, 0.0), tip_pt + Vector3(0.0, 0.22, 0.0), 1.65, 0.30)
 		if i == 1:
 			mid_tip = tip_pt
 			if bay % 3 == 0:
@@ -2307,7 +2404,7 @@ func _bay_balcony_chasm(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 		_box_between(pieces, _wall_point(shell, opp_a, y - 18.0, -14.0) + Vector3(0.0, -3.45, 0.0), opp_deck + Vector3(0.0, -3.45, 0.0), 15.0, 6.0)
 		_balcony_at(pieces, _wall_point(shell, opp_a, y - 18.0, -3.0), opp_inward, 1.65, 1.25)
 		if bay % 2 == 0:
-			_catwalk_between(pieces, p_end + Vector3(0.0, 0.22, 0.0), opp_deck + Vector3(0.0, 0.22, 0.0), 1.65)
+			_varied_catwalk_span(pieces, rng, p_end + Vector3(0.0, 0.22, 0.0), opp_deck + Vector3(0.0, 0.22, 0.0), 1.65, 0.55)
 
 	bonus_spots.append(p_end + Vector3(0.0, 0.5, 0.0))
 	bonus_spots.append(opp_deck + Vector3(0.0, 0.5, 0.0))
@@ -2327,29 +2424,36 @@ func _bay_bar_spike_abyss(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 	var perch := _wall_point(shell, a0, y, 22.0)
 	_box_between(pieces, _wall_point(shell, a0, y, -14.0) + Vector3(0.0, -2.4, 0.0), perch + Vector3(0.0, -2.4, 0.0), 12.0, 4.8)
 
-	# Primary crisscrossing riveted iron lattice trusses (spanning inner spike <-> outer wall in ring mode!).
+	# Primary crisscrossing riveted iron lattice trusses: regularly broken in the middle or sheared off on one side
+	# so the pit reads as collapsed industrial wreckage rather than a repeating full-beam ladder!
 	var bar1_a := _wall_point(shell, a0, y - 2.0, -8.0)
-	var bar1_b := _core_point(shell, a1, y - 14.0, -8.0) if in_ring else _wall_point(shell, a1, y - 16.0, -8.0)
-	var bar2_a := _wall_point(shell, a2, y - 14.0, -8.0)
-	var bar2_b := _core_point(shell, a3, y - 28.0, -8.0) if in_ring else _wall_point(shell, a3, y - 34.0, -8.0)
-	_truss_between(pieces, bar1_a, bar1_b, 1.15)
-	_truss_between(pieces, bar2_a, bar2_b, 1.05)
+	var bar1_b := _core_point(shell, a1, y - rng.randf_range(10.0, 20.0), -8.0) if in_ring else _wall_point(shell, a1, y - rng.randf_range(12.0, 24.0), -8.0)
+	var bar2_a := _wall_point(shell, a2, y - rng.randf_range(10.0, 20.0), -8.0)
+	var bar2_b := _core_point(shell, a3, y - rng.randf_range(24.0, 36.0), -8.0) if in_ring else _wall_point(shell, a3, y - rng.randf_range(28.0, 42.0), -8.0)
+	_varied_truss_span(pieces, rng, bar1_a, bar1_b, 1.15, 0.48)
+	_varied_truss_span(pieces, rng, bar2_a, bar2_b, 1.05, 0.68)
 
-	# Mid-air diagonal girder + freestanding stacked hanging iron cage shaft column!
-	var cross_a := bar1_a.lerp(bar1_b, rng.randf_range(0.28, 0.48)) + Vector3(0.0, -5.0, 0.0)
-	var cross_b := bar2_a.lerp(bar2_b, rng.randf_range(0.52, 0.72)) + Vector3(0.0, -7.0, 0.0)
-	_truss_between(pieces, cross_a, cross_b, 0.9)
+	# Mid-air diagonal girder (often broken off into a grapple stub!) + hanging cage on ~half of bays only.
+	var cross_a := bar1_a.lerp(bar1_b, rng.randf_range(0.24, 0.46)) + Vector3(0.0, -5.0, 0.0)
+	var cross_b := bar2_a.lerp(bar2_b, rng.randf_range(0.54, 0.76)) + Vector3(0.0, -7.0, 0.0)
+	if bay % 3 != 2:
+		_varied_truss_span(pieces, rng, cross_a, cross_b, 0.9, 0.62)
 
-	var col_a := fposmod(angle + 0.15, TAU) if in_ring else fposmod(zone_axis + float(bay) * 1.1, TAU)
-	var col_r := (_core_radius(shell, col_a, y - 18.0) + _wall_radius(shell, col_a, y - 18.0)) * 0.5 if in_ring else 34.0
+	var col_a := fposmod(angle + 0.15, TAU) if in_ring else fposmod(zone_axis + float(bay) * 1.35 + rng.randf_range(-0.3, 0.3), TAU)
+	var col_r := (_core_radius(shell, col_a, y - 18.0) + _wall_radius(shell, col_a, y - 18.0)) * 0.5 if in_ring else rng.randf_range(24.0, 46.0)
 	var col_sc := _shell_center(shell, y - 18.0)
-	var col_pos := Vector3(col_sc.x + cos(col_a) * col_r, y - 18.0, col_sc.y + sin(col_a) * col_r)
-	_truss_between(pieces, _wall_point(shell, col_a, y - 12.0, -10.0), col_pos + Vector3(0.0, 6.0, 0.0), 0.95)
-	_truss_between(pieces, (_core_point(shell, col_a, y - 14.0, -8.0) if in_ring else bar1_a.lerp(bar1_b, 0.5)), col_pos + Vector3(0.0, 6.0, 0.0), 0.9)
-	var cage := _piece_v(PROC_CAGE, col_pos, Vector3(0.0, _yaw_radial(a0), 0.0), Vector3(1.25, 2.2, 1.25))
-	if bay % 3 == 0:
-		_with_light(cage, _biome_light_color("bar_spike_abyss"), 2.5, 22.0)
-	pieces.append(cage)
+	var col_pos := Vector3(col_sc.x + cos(col_a) * col_r, y - rng.randf_range(14.0, 24.0), col_sc.y + sin(col_a) * col_r)
+	if bay % 2 == 0:
+		_truss_between(pieces, _wall_point(shell, col_a, y - 12.0, -10.0), col_pos + Vector3(0.0, 6.0, 0.0), 0.95)
+		_varied_truss_span(pieces, rng, (_core_point(shell, col_a, y - 14.0, -8.0) if in_ring else bar1_a.lerp(bar1_b, 0.5)), col_pos + Vector3(0.0, 6.0, 0.0), 0.9, 0.50)
+		var cage := _piece_v(PROC_CAGE, col_pos, Vector3(0.0, _yaw_radial(a0), 0.0), Vector3(1.25, rng.randf_range(1.6, 2.4), 1.25))
+		if bay % 4 == 0:
+			_with_light(cage, _biome_light_color("bar_spike_abyss"), 2.5, 22.0)
+		pieces.append(cage)
+	else:
+		# Alternate bays feature a broken wall-cantilevered spire bastion instead of another hanging cage!
+		_box_between(pieces, _wall_point(shell, col_a, col_pos.y - 2.0, -12.0), col_pos, 10.5, 4.6)
+		pieces.append(_piece_v(PROC_BASALT, col_pos + Vector3(0.0, -2.0, 0.0), Vector3(rng.randf_range(-0.22, 0.22), _yaw_radial(col_a), rng.randf_range(-0.18, 0.18)), Vector3(1.35, 1.85, 1.35)))
 
 	# Sharp geometric spikes & cantilevered iron girder spurs protruding off the trusses!
 	for i in 4:
@@ -2469,22 +2573,24 @@ func _bay_twin_rim_canyon(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 	var inner_deck := _core_abutment(pieces, shell, rng, a_a if inner_first else a_b, y if inner_first else y - 12.0, rng.randf_range(22.0, 32.0), 1.05, false)
 	var outer_deck := _wall_abutment(pieces, shell, rng, a_b if inner_first else a_a, y - 12.0 if inner_first else y, rng.randf_range(26.0, 38.0), 1.1, false, false)
 
-	# Alternate full ring-spanning stone viaducts with dramatic slender catwalk crossings across the dual-wall chasm.
+	# Alternate full ring-spanning stone viaducts, broken mid-chasm bridges, and slender catwalks!
 	if bay % 2 == 0:
-		_viaduct_span(pieces, rng, inner_deck + Vector3(0.0, -1.6, 0.0), outer_deck + Vector3(0.0, -1.6, 0.0), 13.0, 5.4, false, 0.06)
+		_varied_viaduct_span(pieces, rng, inner_deck + Vector3(0.0, -1.6, 0.0), outer_deck + Vector3(0.0, -1.6, 0.0), 13.0, 5.4, false, 0.06, 0.46)
 	else:
-		_catwalk_between(pieces, inner_deck + Vector3(0.0, 0.2, 0.0), outer_deck + Vector3(0.0, 0.2, 0.0), 1.55)
+		_varied_catwalk_span(pieces, rng, inner_deck + Vector3(0.0, 0.2, 0.0), outer_deck + Vector3(0.0, 0.2, 0.0), 1.55, 0.50)
 
-	# Flanking staggered inner & outer narrow climbing ledges around the ring so both cliffs are actively climbable!
+	# Asymmetric staggered inner & outer narrow climbing ledges around the ring (skip one side on alternating bays!).
 	for side_i in [-1.0, 1.0]:
-		var la := fposmod(angle + float(side_i) * 0.72, TAU)
-		var ly := y - 18.0 - (4.0 if side_i > 0.0 else 0.0)
+		if bay % 3 == 1 and side_i < 0.0:
+			continue
+		var la := fposmod(angle + float(side_i) * rng.randf_range(0.55, 0.92), TAU)
+		var ly := y - rng.randf_range(14.0, 23.0) - (5.0 if side_i > 0.0 else 0.0)
 		var o_wall := _wall_point(shell, la, ly - 1.8, -12.0)
-		var o_tip := _wall_point(shell, la, ly - 1.8, 16.0)
-		_box_between(pieces, o_wall, o_tip, 7.0, 3.6, 0.04, 2.5)
-		if _core_radius(shell, la, ly - 6.0) >= 14.0:
+		var o_tip := _wall_point(shell, la, ly - 1.8, rng.randf_range(13.0, 21.0))
+		_box_between(pieces, o_wall, o_tip, rng.randf_range(6.2, 8.2), 3.6, 0.04, 2.5)
+		if _core_radius(shell, la, ly - 6.0) >= 14.0 and (bay + int(side_i > 0.0)) % 2 == 0:
 			var c_wall := _core_point(shell, la, ly - 7.8, -10.0)
-			var c_tip := _core_point(shell, la, ly - 7.8, 14.0)
+			var c_tip := _core_point(shell, la, ly - 7.8, rng.randf_range(12.0, 18.0))
 			_box_between(pieces, c_wall, c_tip, 6.4, 3.4, 0.04, 2.5)
 
 	var primary := inner_deck if inner_first else outer_deck
@@ -2507,19 +2613,20 @@ func _bay_spindle_catwalks(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 	var last_inner := Vector3.ZERO
 	if has_core:
 		var prev_tip := Vector3.ZERO
-		for i in 3:
-			var t := float(i) / 2.0
-			var ai := fposmod(arc_start + arc_span * t, TAU)
-			var yi := y - 9.0 * t
+		var balc_count := 2 if bay % 3 == 1 else 3
+		for i in balc_count:
+			var t := float(i) / float(maxi(1, balc_count - 1))
+			var ai := fposmod(arc_start + arc_span * t + rng.randf_range(-0.08, 0.08), TAU)
+			var yi := y - rng.randf_range(7.0, 13.0) * t
 			var outward_i := Vector3(cos(ai), 0.0, sin(ai))
 			var anchor := _core_point(shell, ai, yi, -4.0)
-			var len_sc := 1.55 if i == 1 else 1.28
+			var len_sc := rng.randf_range(1.42, 1.75) if i == 1 else rng.randf_range(1.15, 1.42)
 			_balcony_at(pieces, anchor, outward_i, len_sc, 1.2)
 			var tip := anchor + outward_i * (10.5 * len_sc)
 			if i == 0:
 				first_inner = tip
 			else:
-				_catwalk_between(pieces, prev_tip + Vector3(0.0, 0.22, 0.0), tip + Vector3(0.0, 0.22, 0.0), 1.5)
+				_varied_catwalk_span(pieces, rng, prev_tip + Vector3(0.0, 0.22, 0.0), tip + Vector3(0.0, 0.22, 0.0), 1.5, 0.35)
 			prev_tip = tip
 			last_inner = tip
 	else:
@@ -2527,10 +2634,10 @@ func _bay_spindle_catwalks(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 		last_inner = first_inner
 
 	# Opposite outer-wall industrial truss perch & plunging fluted chute across the ring chasm!
-	var outer_a := fposmod(angle + 0.32, TAU)
-	var outer_perch := _wall_point(shell, outer_a, y - 14.0, 26.0)
-	_box_between(pieces, _wall_point(shell, outer_a, y - 16.6, -12.0), outer_perch + Vector3(0.0, -2.6, 0.0), 14.0, 5.2)
-	_truss_between(pieces, last_inner + Vector3(0.0, -1.2, 0.0), outer_perch + Vector3(0.0, -1.2, 0.0), 1.15)
+	var outer_a := fposmod(angle + rng.randf_range(0.20, 0.52), TAU)
+	var outer_perch := _wall_point(shell, outer_a, y - rng.randf_range(11.0, 18.0), rng.randf_range(22.0, 32.0))
+	_box_between(pieces, _wall_point(shell, outer_a, outer_perch.y - 2.6, -12.0), outer_perch + Vector3(0.0, -2.6, 0.0), 14.0, 5.2)
+	_varied_truss_span(pieces, rng, last_inner + Vector3(0.0, -1.2, 0.0), outer_perch + Vector3(0.0, -1.2, 0.0), 1.15, 0.54)
 	var chute_end_a := fposmod(outer_a + 0.58, TAU)
 	var chute_end := _wall_point(shell, chute_end_a, y - 34.0, 22.0)
 	_box_between(pieces, _wall_point(shell, chute_end_a, y - 36.6, -12.0), chute_end + Vector3(0.0, -2.6, 0.0), 12.0, 4.8)
@@ -2554,10 +2661,11 @@ func _bay_obelisk_cloister_ring(pieces: Array, shell: Dictionary, rng: RandomNum
 	var outer_mid := _wall_abutment(pieces, shell, rng, outer_a, y - 10.0, 32.0, 1.2, false, true)
 	var inner_lo := _core_abutment(pieces, shell, rng, next_inner_a, y - 20.0, 24.0, 1.05, true)
 
-	# Ribbed gothic bridge spanning inner cliff -> outer cliff, plus diagonal flying buttress to next inner terrace!
-	_viaduct_span(pieces, rng, inner_hi + Vector3(0.0, -1.4, 0.0), outer_mid + Vector3(0.0, -1.4, 0.0), 15.0, 5.8, true, 0.0)
-	_vault_arch(pieces, inner_hi.lerp(outer_mid, 0.5) + Vector3(0.0, -0.5, 0.0), _yaw_radial(inner_a), 16.0, 1.1)
-	_viaduct_span(pieces, rng, outer_mid + Vector3(0.0, -1.4, 0.0), inner_lo + Vector3(0.0, -1.4, 0.0), 13.5, 5.4, false, 0.0)
+	# Ribbed gothic bridge spanning inner cliff -> outer cliff, alternating with broken/collapsed cloister arches!
+	_varied_viaduct_span(pieces, rng, inner_hi + Vector3(0.0, -1.4, 0.0), outer_mid + Vector3(0.0, -1.4, 0.0), 15.0, 5.8, true, 0.0, 0.34)
+	if bay % 2 == 0:
+		_vault_arch(pieces, inner_hi.lerp(outer_mid, 0.5) + Vector3(0.0, -0.5, 0.0), _yaw_radial(inner_a), 16.0, 1.1)
+	_varied_viaduct_span(pieces, rng, outer_mid + Vector3(0.0, -1.4, 0.0), inner_lo + Vector3(0.0, -1.4, 0.0), 13.5, 5.4, false, 0.0, 0.58)
 	if bay % 2 == 0:
 		pieces.append(_piece_v(PROC_OBELISK, outer_mid + Vector3(0.0, 2.0, 0.0), Vector3(0.0, _yaw_radial(outer_a), 0.0), Vector3(1.25, 1.45, 1.25)))
 	else:
@@ -2571,43 +2679,58 @@ func _bay_obelisk_cloister_ring(pieces: Array, shell: Dictionary, rng: RandomNum
 	return inner_hi + Vector3(0.0, 0.8, 0.0)
 
 func _bay_glacier_slide(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, zone_axis: float, y: float, bay: int, bonus_spots: Array[Vector3]) -> Vector3:
-	# SLANTED BIOME 1: ASHSLIDE SWITCHBACK (Sketch 2!)
-	# Pairs a steep ~60° sliding floor slope lined with staggered braking ledges & fluted express rails
-	# against an opposing overhanging sloping roof studded with crisp horizontal climbable balconies!
+	# SLANTED BIOME 1: ASHSLIDE SWITCHBACK
+	# Rotates between 3 distinct bay archetypes (terraced roof gallery, open express slide pocket,
+	# and broken cross-tunnel iron truss) with jittered elevations & angles so it never reads like a ladder!
 	var dr := _shell_drift_at(shell, y)
 	var roof_a := atan2(dr.y, dr.x) if dr.length() > 0.10 else zone_axis
 	var floor_a := fposmod(roof_a + PI, TAU)
 	var wr_roof := _wall_radius(shell, roof_a, y)
 	var wr_floor := _wall_radius(shell, floor_a, y)
+	var variant := (bay + rng.randi_range(0, 1)) % 3
+	var flank_sign := 1.0 if (bay % 2 == 0) else -1.0
 
-	# 1) OVERHANGING ROOF ROUTE: 3 staggered horizontal cantilevered climb shelves & timber balconies!
-	var roof_hi_reach := clampf(wr_roof * 0.30, 24.0, 42.0)
-	var roof_hi := _wall_point(shell, roof_a, y, roof_hi_reach)
-	_box_between(pieces, _wall_point(shell, roof_a, y - 3.0, -16.0), roof_hi + Vector3(0.0, -3.0, 0.0), 18.0, 5.8)
-	_monumental_plaza(pieces, rng, roof_hi + Vector3(0.0, 0.25, 0.0), _yaw_radial(roof_a), clampf(wr_roof / 68.0, 1.45, 2.2), 1, true)
-	var roof_mid_a := fposmod(roof_a + (0.32 if bay % 2 == 0 else -0.32), TAU)
-	var roof_mid_reach := clampf(_wall_radius(shell, roof_mid_a, y - 16.0) * 0.28, 22.0, 38.0)
-	_balcony_at(pieces, _wall_point(shell, roof_mid_a, y - 16.0, -6.0), Vector3(-cos(roof_mid_a), 0.0, -sin(roof_mid_a)), clampf(roof_mid_reach / 11.0, 1.45, 2.4), 1.35)
-	var roof_mid := _wall_point(shell, roof_mid_a, y - 16.0, roof_mid_reach)
-	_catwalk_between(pieces, roof_hi + Vector3(0.0, 0.15, 0.0), roof_mid + Vector3(0.0, 0.15, 0.0), 1.5)
-	var roof_lo_a := fposmod(roof_a - (0.28 if bay % 2 == 0 else -0.28), TAU)
-	var roof_lo := _wall_point(shell, roof_lo_a, y - 32.0, clampf(wr_roof * 0.24, 20.0, 34.0))
-	_box_between(pieces, _wall_point(shell, roof_lo_a, y - 34.5, -16.0), roof_lo + Vector3(0.0, -2.5, 0.0), 15.0, 4.8)
+	# 1) OVERHANGING ROOF ROUTE: varied count (1..3 ledges) and varied lateral spread.
+	var roof_hi_a := fposmod(roof_a + rng.randf_range(-0.24, 0.24), TAU)
+	var roof_hi_reach := clampf(wr_roof * rng.randf_range(0.24, 0.36), 22.0, 44.0)
+	var roof_hi := _wall_point(shell, roof_hi_a, y + rng.randf_range(-3.0, 3.0), roof_hi_reach)
+	_box_between(pieces, _wall_point(shell, roof_hi_a, roof_hi.y - 3.0, -16.0), roof_hi + Vector3(0.0, -3.0, 0.0), rng.randf_range(15.0, 20.0), 5.6)
+	if variant != 1:
+		_monumental_plaza(pieces, rng, roof_hi + Vector3(0.0, 0.25, 0.0), _yaw_radial(roof_hi_a), clampf(wr_roof / 68.0, 1.45, 2.2), variant, true)
 
-	# 2) SLIDING FLOOR ROUTE: staggered braking catch ledges + angled fluted slide chute hugging the inclined rock face!
-	var fl_hi_reach := clampf(wr_floor * 0.24, 18.0, 34.0)
-	var fl_hi := _wall_point(shell, floor_a, y - 6.0, fl_hi_reach)
-	_box_between(pieces, _wall_point(shell, floor_a, y - 8.6, -16.0), fl_hi + Vector3(0.0, -2.6, 0.0), 17.0, 5.2)
-	var fl_lo_a := fposmod(floor_a + (0.26 if bay % 2 == 0 else -0.26), TAU)
-	var fl_lo := _wall_point(shell, fl_lo_a, y - 28.0, clampf(wr_floor * 0.22, 18.0, 32.0))
-	_box_between(pieces, _wall_point(shell, fl_lo_a, y - 30.6, -16.0), fl_lo + Vector3(0.0, -2.6, 0.0), 16.0, 5.0)
-	_fluted_chute_between(pieces, fl_hi + Vector3(0.0, -0.5, 0.0), fl_lo + Vector3(0.0, -0.5, 0.0), 1.45)
+	var roof_mid := roof_hi
+	if variant != 1:
+		var roof_mid_a := fposmod(roof_a + flank_sign * rng.randf_range(0.28, 0.56), TAU)
+		var roof_mid_y := y - rng.randf_range(13.0, 21.0)
+		var roof_mid_reach := clampf(_wall_radius(shell, roof_mid_a, roof_mid_y) * rng.randf_range(0.24, 0.34), 20.0, 40.0)
+		_balcony_at(pieces, _wall_point(shell, roof_mid_a, roof_mid_y, -6.0), Vector3(-cos(roof_mid_a), 0.0, -sin(roof_mid_a)), clampf(roof_mid_reach / 11.0, 1.45, 2.4), 1.35)
+		roof_mid = _wall_point(shell, roof_mid_a, roof_mid_y, roof_mid_reach)
+		_varied_catwalk_span(pieces, rng, roof_hi + Vector3(0.0, 0.15, 0.0), roof_mid + Vector3(0.0, 0.15, 0.0), 1.5, 0.42)
+	if variant == 0:
+		var roof_lo_a := fposmod(roof_a - flank_sign * rng.randf_range(0.24, 0.52), TAU)
+		var roof_lo_y := y - rng.randf_range(28.0, 36.0)
+		var roof_lo := _wall_point(shell, roof_lo_a, roof_lo_y, clampf(wr_roof * rng.randf_range(0.20, 0.30), 18.0, 34.0))
+		_box_between(pieces, _wall_point(shell, roof_lo_a, roof_lo_y - 2.5, -16.0), roof_lo + Vector3(0.0, -2.5, 0.0), 15.0, 4.8)
 
-	# Periodic cross-tunnel transfer catwalk so players can swap freely between the roof climb and floor slide!
-	if bay % 2 == 0:
-		_truss_between(pieces, roof_mid + Vector3(0.0, -1.2, 0.0), fl_lo + Vector3(0.0, -1.2, 0.0), 1.1)
+	# 2) SLIDING FLOOR ROUTE: staggered braking shelves + fluted chute (or open rock slide pocket on variant 2!).
+	var fl_hi_a := fposmod(floor_a + rng.randf_range(-0.28, 0.28), TAU)
+	var fl_hi_reach := clampf(wr_floor * rng.randf_range(0.19, 0.30), 17.0, 34.0)
+	var fl_hi := _wall_point(shell, fl_hi_a, y - rng.randf_range(4.0, 11.0), fl_hi_reach)
+	_box_between(pieces, _wall_point(shell, fl_hi_a, fl_hi.y - 2.6, -16.0), fl_hi + Vector3(0.0, -2.6, 0.0), 16.5, 5.0)
+	var fl_lo_a := fposmod(floor_a + flank_sign * rng.randf_range(0.22, 0.48), TAU)
+	var fl_lo := _wall_point(shell, fl_lo_a, y - rng.randf_range(24.0, 34.0), clampf(wr_floor * rng.randf_range(0.18, 0.28), 16.0, 32.0))
+	if variant != 2:
+		_box_between(pieces, _wall_point(shell, fl_lo_a, fl_lo.y - 2.6, -16.0), fl_lo + Vector3(0.0, -2.6, 0.0), 15.0, 4.8)
+		_fluted_chute_between(pieces, fl_hi + Vector3(0.0, -0.5, 0.0), fl_lo + Vector3(0.0, -0.5, 0.0), 1.45)
+	else:
+		# Broken cross-tunnel iron truss (center-snapped or one-sided grapple spur!) across the tilted chamber.
+		_varied_truss_span(pieces, rng, roof_mid + Vector3(0.0, -1.4, 0.0), fl_lo + Vector3(0.0, -1.4, 0.0), 1.15, 0.65)
+		pieces.append(_piece_v(PROC_BASALT, fl_lo + Vector3(0.0, -2.0, 0.0), Vector3(0.18, _yaw_radial(fl_lo_a), 0.0), Vector3(1.5, 1.9, 1.5)))
+
+	if variant == 0 and bay % 2 == 0:
+		_varied_truss_span(pieces, rng, roof_mid + Vector3(0.0, -1.2, 0.0), fl_lo + Vector3(0.0, -1.2, 0.0), 1.1, 0.58)
 	if bay % 3 == 0:
-		_grounded_brazier(pieces, roof_hi + Vector3(0.0, 0.35, 0.0), _yaw_radial(roof_a), "glacier_slide", 2.3, 22.0)
+		_grounded_brazier(pieces, roof_hi + Vector3(0.0, 0.35, 0.0), _yaw_radial(roof_hi_a), "glacier_slide", 2.3, 22.0)
 
 	var primary := roof_hi if bay % 2 == 0 else fl_hi
 	bonus_spots.append(fl_hi + Vector3(0.0, 0.6, 0.0) if bay % 2 == 0 else roof_hi + Vector3(0.0, 0.6, 0.0))
@@ -2617,91 +2740,128 @@ func _bay_glacier_slide(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 
 func _bay_corkscrew_descent(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, zone_axis: float, y: float, bay: int, bonus_spots: Array[Vector3]) -> Vector3:
 	# SLANTED BIOME 2: CORKSCREW SPIRAL (Circular Staircase Helical Motion!)
-	# Tracks the live rotating helix drift vector at every sub-step so inner-curve sliding ledges &
-	# spiral chutes rotate seamlessly beneath sweeping outer-curve overhanging roof balconies!
+	# Varies sub-step count (2 vs 3), balcony vs basalt spur geometry, and broken/omitted radial crossover trusses.
 	var roof_pts: Array[Vector3] = []
 	var floor_pts: Array[Vector3] = []
-	for step_i in 3:
-		var sy := y - float(step_i) * 14.5
+	var steps := 2 if (bay % 3 == 1) else 3
+	var step_dy := 21.0 if steps == 2 else 14.5
+	for step_i in steps:
+		var sy := y - float(step_i) * step_dy + rng.randf_range(-2.2, 2.2)
 		var dr := _shell_drift_at(shell, sy)
 		var ra := atan2(dr.y, dr.x) if dr.length() > 0.10 else fposmod(zone_axis + float(step_i) * 0.45, TAU)
-		var fa := fposmod(ra + PI, TAU)
+		ra = fposmod(ra + rng.randf_range(-0.18, 0.18), TAU)
+		var fa := fposmod(ra + PI + rng.randf_range(-0.20, 0.20), TAU)
 		var wr_r := _wall_radius(shell, ra, sy)
 		var wr_f := _wall_radius(shell, fa, sy)
 
-		# Outer overhanging curve: stepped cantilevered balconies & stone galleries spiraling overhead.
-		var r_reach := clampf(wr_r * (0.28 if step_i == 1 else 0.24), 20.0, 38.0)
+		var r_reach := clampf(wr_r * rng.randf_range(0.21, 0.34), 19.0, 40.0)
 		var r_pt := _wall_point(shell, ra, sy, r_reach)
-		if step_i == 1:
+		if (step_i + bay) % 3 == 1:
 			_balcony_at(pieces, _wall_point(shell, ra, sy, -6.0), Vector3(-cos(ra), 0.0, -sin(ra)), clampf(r_reach / 11.0, 1.4, 2.3), 1.35)
 		else:
-			_box_between(pieces, _wall_point(shell, ra, sy - 2.6, -15.0), r_pt + Vector3(0.0, -2.6, 0.0), 16.0, 5.2)
+			_box_between(pieces, _wall_point(shell, ra, sy - 2.6, -15.0), r_pt + Vector3(0.0, -2.6, 0.0), rng.randf_range(13.5, 18.0), 5.0)
 		roof_pts.append(r_pt)
 
-		# Inner sliding curve: smooth banked braking shelves + spiral fluted slide chute!
-		var f_reach := clampf(wr_f * 0.22, 17.0, 30.0)
-		var f_pt := _wall_point(shell, fa, sy - 5.0, f_reach)
-		_box_between(pieces, _wall_point(shell, fa, sy - 7.4, -15.0), f_pt + Vector3(0.0, -2.4, 0.0), 15.0, 4.8)
+		var f_reach := clampf(wr_f * rng.randf_range(0.18, 0.27), 16.0, 32.0)
+		var f_pt := _wall_point(shell, fa, sy - rng.randf_range(3.5, 7.5), f_reach)
+		_box_between(pieces, _wall_point(shell, fa, f_pt.y - 2.4, -15.0), f_pt + Vector3(0.0, -2.4, 0.0), rng.randf_range(13.0, 16.5), 4.6)
 		floor_pts.append(f_pt)
 
-	# Connect outer roof balconies along the helix AND inner floor ledges with curving fluted slide rails!
-	_catwalk_between(pieces, roof_pts[0] + Vector3(0.0, 0.2, 0.0), roof_pts[1] + Vector3(0.0, 0.2, 0.0), 1.55)
-	_catwalk_between(pieces, roof_pts[1] + Vector3(0.0, 0.2, 0.0), roof_pts[2] + Vector3(0.0, 0.2, 0.0), 1.55)
-	_fluted_chute_between(pieces, floor_pts[0] + Vector3(0.0, -0.4, 0.0), floor_pts[1] + Vector3(0.0, -0.4, 0.0), 1.4)
-	_fluted_chute_between(pieces, floor_pts[1] + Vector3(0.0, -0.4, 0.0), floor_pts[2] + Vector3(0.0, -0.4, 0.0), 1.4)
+	for si in range(steps - 1):
+		_varied_catwalk_span(pieces, rng, roof_pts[si] + Vector3(0.0, 0.2, 0.0), roof_pts[si + 1] + Vector3(0.0, 0.2, 0.0), 1.55, 0.38)
+		if si == 0 or bay % 2 == 0:
+			_fluted_chute_between(pieces, floor_pts[si] + Vector3(0.0, -0.4, 0.0), floor_pts[si + 1] + Vector3(0.0, -0.4, 0.0), 1.4)
 
-	# Radial crossover truss linking the inner spiral slide to the outer overhanging balcony!
-	_truss_between(pieces, roof_pts[1] + Vector3(0.0, -1.2, 0.0), floor_pts[1] + Vector3(0.0, -1.2, 0.0), 1.05)
+	# Radial crossover truss: broken mid-span or omitted on ~1/3 of bays so the helix never feels repetitive!
+	if bay % 3 != 2:
+		var ci := mini(1, steps - 1)
+		_varied_truss_span(pieces, rng, roof_pts[ci] + Vector3(0.0, -1.2, 0.0), floor_pts[ci] + Vector3(0.0, -1.2, 0.0), 1.05, 0.60)
 	var dr0 := _shell_drift_at(shell, y)
 	var ra0 := atan2(dr0.y, dr0.x) if dr0.length() > 0.10 else zone_axis
-	_monumental_plaza(pieces, rng, roof_pts[0] + Vector3(0.0, 0.2, 0.0), _yaw_radial(ra0), 1.7, 1, true)
+	if bay % 2 == 0:
+		_monumental_plaza(pieces, rng, roof_pts[0] + Vector3(0.0, 0.2, 0.0), _yaw_radial(ra0), 1.7, 1, true)
+	else:
+		pieces.append(_piece_v(PROC_OBELISK, roof_pts[0] + Vector3(0.0, 1.5, 0.0), Vector3(0.14, _yaw_radial(ra0), 0.0), Vector3(1.1, 1.35, 1.1)))
 	if bay % 3 == 0:
 		_grounded_brazier(pieces, roof_pts[0] + Vector3(0.0, 0.35, 0.0), _yaw_radial(ra0), "corkscrew_descent", 2.3, 22.0)
 
 	bonus_spots.append(floor_pts[0] + Vector3(0.0, 0.6, 0.0))
-	bonus_spots.append(roof_pts[2] + Vector3(0.0, 0.6, 0.0))
+	bonus_spots.append(roof_pts[steps - 1] + Vector3(0.0, 0.6, 0.0))
 	_dress_structure(pieces, rng, roof_pts[0], ra0, 18.0, 3, 0.05)
 	return (roof_pts[0] if bay % 2 == 0 else floor_pts[0]) + Vector3(0.0, 0.8, 0.0)
 
 func _bay_overhang_traverse(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, zone_axis: float, y: float, bay: int, bonus_spots: Array[Vector3]) -> Vector3:
-	# SLANTED BIOME 3: OVERHANG TRAVERSE (Sketch 1!)
-	# Technical horizontal grapple-climb terraces & iron trusses jutting deep from the sloping roof wall,
-	# directly facing a sleek high-speed rock sliding slope with wide braking shelves on the opposing floor!
+	# SLANTED BIOME 3: OVERHANG TRAVERSE
+	# Cycles across 4 distinct structural archetypes (broken iron gallery, wide roof bastion + express chute,
+	# split-snap cross-chasm girder, and sparse open-slide pocket) so overhanging ledges & cages never stack like a ladder!
 	var dr := _shell_drift_at(shell, y)
 	var roof_a := atan2(dr.y, dr.x) if dr.length() > 0.10 else zone_axis
 	var floor_a := fposmod(roof_a + PI, TAU)
 	var wr_roof := _wall_radius(shell, roof_a, y)
 	var wr_floor := _wall_radius(shell, floor_a, y)
+	var archetype := (bay + rng.randi_range(0, 1)) % 4
+	var side_s := 1.0 if (bay % 2 == 0) else -1.0
 
-	# Dense 3-tier overhanging ceiling ledges protruding cleanly horizontally out from the sloping roof.
-	var r0_reach := clampf(wr_roof * 0.32, 24.0, 44.0)
-	var r0 := _wall_point(shell, roof_a, y, r0_reach)
-	_box_between(pieces, _wall_point(shell, roof_a, y - 2.8, -16.0), r0 + Vector3(0.0, -2.8, 0.0), 18.0, 5.6)
-	_balcony_at(pieces, _wall_point(shell, fposmod(roof_a + 0.36, TAU), y - 13.0, -6.0), Vector3(-cos(roof_a + 0.36), 0.0, -sin(roof_a + 0.36)), clampf(r0_reach / 12.0, 1.5, 2.4), 1.4)
-	var r1_a := fposmod(roof_a - 0.36, TAU)
-	var r1 := _wall_point(shell, r1_a, y - 25.0, clampf(wr_roof * 0.28, 22.0, 38.0))
-	_box_between(pieces, _wall_point(shell, r1_a, y - 27.6, -16.0), r1 + Vector3(0.0, -2.6, 0.0), 15.0, 5.0)
-	_truss_between(pieces, r0 + Vector3(0.0, -1.5, 0.0), r1 + Vector3(0.0, -1.5, 0.0), 1.05)
+	var r0_a := fposmod(roof_a + rng.randf_range(-0.30, 0.30), TAU)
+	var r0_reach := clampf(wr_roof * rng.randf_range(0.24, 0.40), 22.0, 46.0)
+	var r0 := _wall_point(shell, r0_a, y + rng.randf_range(-3.0, 3.0), r0_reach)
+	_box_between(pieces, _wall_point(shell, r0_a, r0.y - 2.8, -16.0), r0 + Vector3(0.0, -2.8, 0.0), rng.randf_range(15.0, 21.0), 5.4)
 
-	# Suspended iron cage beacon tethered right under the overhanging roof!
-	var cage_pos := r0.lerp(r1, 0.5) + Vector3(-cos(roof_a) * 12.0, 2.0, -sin(roof_a) * 12.0)
-	_truss_between(pieces, r0 + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 4.0, 0.0), 0.9)
-	var cage := _piece_v(PROC_CAGE, cage_pos, Vector3(0.0, _yaw_radial(roof_a), 0.0), Vector3(1.15, 1.25, 1.15))
-	if bay % 3 == 1:
-		_with_light(cage, _biome_light_color("overhang_traverse"), 2.4, 22.0)
-	pieces.append(cage)
+	var fl_a := fposmod(floor_a + rng.randf_range(-0.38, 0.38), TAU)
+	var fl_pt := _wall_point(shell, fl_a, y - rng.randf_range(8.0, 16.0), clampf(wr_floor * rng.randf_range(0.18, 0.30), 17.0, 34.0))
+	_box_between(pieces, _wall_point(shell, fl_a, fl_pt.y - 2.5, -16.0), fl_pt + Vector3(0.0, -2.5, 0.0), rng.randf_range(14.0, 19.0), 5.0)
+	var secondary_spot := fl_pt
 
-	# Opposing floor wall: wide fast-lane sliding shelves + plunging HalfPipe!
-	var fl_a := fposmod(floor_a + rng.randf_range(-0.22, 0.22), TAU)
-	var fl_pt := _wall_point(shell, fl_a, y - 10.0, clampf(wr_floor * 0.22, 18.0, 32.0))
-	_box_between(pieces, _wall_point(shell, fl_a, y - 12.5, -16.0), fl_pt + Vector3(0.0, -2.5, 0.0), 17.0, 5.0)
-	var fl_lo := _wall_point(shell, fl_a, y - 34.0, clampf(wr_floor * 0.20, 16.0, 28.0))
-	_box_between(pieces, _wall_point(shell, fl_a, y - 36.4, -16.0), fl_lo + Vector3(0.0, -2.4, 0.0), 15.0, 4.8)
-	_pipe_between(pieces, fl_pt + Vector3(0.0, -1.0, 0.0), fl_lo + Vector3(0.0, -1.0, 0.0), 3.4)
+	match archetype:
+		0:
+			# Archetype 0: Asymmetric broken roof gallery + occasional suspended iron cage beacon (~1/3 of bays).
+			var r1_a := fposmod(roof_a - side_s * rng.randf_range(0.32, 0.60), TAU)
+			var r1_y := y - rng.randf_range(20.0, 30.0)
+			var r1 := _wall_point(shell, r1_a, r1_y, clampf(wr_roof * rng.randf_range(0.22, 0.34), 20.0, 38.0))
+			_box_between(pieces, _wall_point(shell, r1_a, r1_y - 2.6, -16.0), r1 + Vector3(0.0, -2.6, 0.0), 15.0, 5.0)
+			_varied_truss_span(pieces, rng, r0 + Vector3(0.0, -1.5, 0.0), r1 + Vector3(0.0, -1.5, 0.0), 1.05, 0.55)
+			var cage_pos := r0.lerp(r1, rng.randf_range(0.38, 0.64)) + Vector3(-cos(roof_a) * rng.randf_range(10.0, 18.0), rng.randf_range(-2.0, 4.0), -sin(roof_a) * rng.randf_range(10.0, 18.0))
+			_truss_between(pieces, r0 + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 4.0, 0.0), 0.9)
+			var cage := _piece_v(PROC_CAGE, cage_pos, Vector3(0.0, _yaw_radial(roof_a), 0.0), Vector3(1.15, 1.35, 1.15))
+			if bay % 3 == 1:
+				_with_light(cage, _biome_light_color("overhang_traverse"), 2.4, 22.0)
+			pieces.append(cage)
+			secondary_spot = r1
+		1:
+			# Archetype 1: Broad overhanging roof bastion & flank timber balcony + opposing steep floor chute!
+			_monumental_plaza(pieces, rng, r0 + Vector3(0.0, 0.25, 0.0), _yaw_radial(r0_a), 1.85, 1, true)
+			var balc_a := fposmod(roof_a + side_s * rng.randf_range(0.34, 0.62), TAU)
+			var balc_y := y - rng.randf_range(12.0, 22.0)
+			_balcony_at(pieces, _wall_point(shell, balc_a, balc_y, -6.0), Vector3(-cos(balc_a), 0.0, -sin(balc_a)), clampf(r0_reach / 12.0, 1.45, 2.3), 1.35)
+			var fl_lo_a := fposmod(fl_a + side_s * rng.randf_range(0.18, 0.42), TAU)
+			var fl_lo := _wall_point(shell, fl_lo_a, y - rng.randf_range(30.0, 39.0), clampf(wr_floor * 0.22, 16.0, 30.0))
+			_box_between(pieces, _wall_point(shell, fl_lo_a, fl_lo.y - 2.4, -16.0), fl_lo + Vector3(0.0, -2.4, 0.0), 15.0, 4.8)
+			if bay % 2 == 0:
+				_fluted_chute_between(pieces, fl_pt + Vector3(0.0, -0.6, 0.0), fl_lo + Vector3(0.0, -0.6, 0.0), 1.35)
+			else:
+				_pipe_between(pieces, fl_pt + Vector3(0.0, -1.0, 0.0), fl_lo + Vector3(0.0, -1.0, 0.0), 3.4)
+			secondary_spot = fl_lo
+		2:
+			# Archetype 2: Dramatic broken-in-the-middle (or one-sided sheared) cross-chasm girder between roof & floor!
+			var fl_far := _wall_point(shell, fl_a, y - rng.randf_range(18.0, 28.0), clampf(wr_floor * 0.24, 18.0, 32.0))
+			_box_between(pieces, _wall_point(shell, fl_a, fl_far.y - 2.4, -16.0), fl_far + Vector3(0.0, -2.4, 0.0), 15.0, 4.8)
+			_varied_truss_span(pieces, rng, r0 + Vector3(0.0, -1.6, 0.0), fl_far + Vector3(0.0, -1.6, 0.0), 1.2, 0.72)
+			pieces.append(_piece_v(PROC_BASALT, fl_far + Vector3(0.0, -2.5, 0.0), Vector3(0.22, _yaw_radial(fl_a), 0.0), Vector3(1.5, 2.0, 1.5)))
+			secondary_spot = fl_far
+		_:
+			# Archetype 3: Open high-speed glide pocket — sparser roof grab spur + long clean sliding floor wall!
+			var spur_a := fposmod(roof_a + side_s * rng.randf_range(0.45, 0.75), TAU)
+			var spur_y := y - rng.randf_range(22.0, 32.0)
+			var spur_pt := _wall_point(shell, spur_a, spur_y, clampf(wr_roof * 0.26, 20.0, 34.0))
+			_box_between(pieces, _wall_point(shell, spur_a, spur_y - 2.5, -16.0), spur_pt + Vector3(0.0, -2.5, 0.0), 13.5, 4.8)
+			pieces.append(_piece_v(SPIRES[bay % 2], spur_pt + Vector3(0.0, -3.0, 0.0), Vector3(0.32, _yaw_radial(spur_a), 0.0), Vector3(1.6, 2.2, 1.6)))
+			if bay % 3 == 0:
+				_grounded_brazier(pieces, fl_pt + Vector3(0.0, 0.3, 0.0), _yaw_radial(fl_a), "overhang_traverse", 2.2, 20.0)
+			secondary_spot = spur_pt
 
 	bonus_spots.append(fl_pt + Vector3(0.0, 0.6, 0.0))
-	bonus_spots.append(r1 + Vector3(0.0, 0.6, 0.0))
-	_dress_structure(pieces, rng, r0, roof_a, 18.0, 3, 0.03)
+	bonus_spots.append(secondary_spot + Vector3(0.0, 0.6, 0.0))
+	_dress_structure(pieces, rng, r0, r0_a, 18.0, 3, 0.04)
 	return r0 + Vector3(0.0, 0.8, 0.0)
 
 func _bay_hallway_chimney(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, zone_axis: float, y: float, bay: int, bonus_spots: Array[Vector3]) -> Vector3:
@@ -2820,14 +2980,17 @@ func _bay_chute_funnel(pieces: Array, shell: Dictionary, rng: RandomNumberGenera
 	_box_between(pieces, opp_pt + Vector3(0.0, -3.0, 0.0), _wall_point(shell, opp_a, y - 16.0, -10.0) + Vector3(0.0, -3.0, 0.0), 14.0, 5.5)
 	_pipe_between(pieces, opp_pt + Vector3(0.0, -2.5, 0.0), _wall_point(shell, fposmod(opp_a + 0.72, TAU), y - 56.0, 20.0), 4.0)
 
-	# Watertight hanging catch-cage ring physically tethered between catch_pt and opp_pt!
+	# Hanging catch-cage ring on alternating bays only (other bays leave an open sheared truss drop for pacing contrast!).
 	var cage_pos := catch_pt.lerp(opp_pt, 0.5) + Vector3(0.0, -6.0, 0.0)
-	_truss_between(pieces, catch_pt + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 3.0, 0.0), 0.9)
-	_truss_between(pieces, opp_pt + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 3.0, 0.0), 0.9)
-	var ring := _piece_v(PROC_CAGE, cage_pos, Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(1.3, 1.1, 1.3))
-	if bay % 3 == 1:
-		_with_light(ring, _biome_light_color("chute_funnel"), 2.4, 20.0)
-	pieces.append(ring)
+	if bay % 2 == 0:
+		_truss_between(pieces, catch_pt + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 3.0, 0.0), 0.9)
+		_varied_truss_span(pieces, rng, opp_pt + Vector3(0.0, -2.0, 0.0), cage_pos + Vector3(0.0, 3.0, 0.0), 0.9, 0.48)
+		var ring := _piece_v(PROC_CAGE, cage_pos, Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(1.3, 1.1, 1.3))
+		if bay % 4 == 0:
+			_with_light(ring, _biome_light_color("chute_funnel"), 2.4, 20.0)
+		pieces.append(ring)
+	else:
+		_varied_truss_span(pieces, rng, catch_pt + Vector3(0.0, -3.5, 0.0), opp_pt + Vector3(0.0, -3.5, 0.0), 1.0, 0.72)
 
 	bonus_spots.append(opp_pt + Vector3(0.0, 0.6, 0.0))
 	return catch_pt + Vector3(0.0, 0.6, 0.0)
@@ -3648,15 +3811,20 @@ func _daisy_chain_biome(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 	pieces.append(_piece_v(SLAB, step_a + Vector3(0.0, 0.6, 0.0), Vector3(0.04, _yaw_radial(mid_angle), 0.0), Vector3(1.8, 1.5, 1.8)))
 	pieces.append(_piece_v(LEDGE, step_b + Vector3(0.0, 0.6, 0.0), Vector3(0.0, _yaw_radial(to_angle), 0.0), Vector3(1.65, 1.65, 1.65)))
 
-	# Cross-shaft baffle shelf modulated by biome density (biased toward zone_axis on strongly asymmetric biomes).
+	# Cross-shaft baffle shelf modulated by biome density (varied reach & occasional broken twin-stub spans).
 	var baffle_every: int = int(bspec["baffle_every"])
 	if bay % baffle_every == 0:
-		var baffle_angle := fposmod((zone_axis if biome in ["void_chasm", "cantilever_shelves"] else mid_angle + PI) + rng.randf_range(-0.45, 0.45), TAU)
+		var baffle_angle := fposmod((zone_axis if biome in ["void_chasm", "cantilever_shelves"] else mid_angle + PI) + rng.randf_range(-0.62, 0.62), TAU)
 		var baffle_wall := _wall_point(shell, baffle_angle, mid_y - 4.0, -10.0)
 		var sc_b := _shell_center(shell, mid_y - 7.0)
-		var baffle_tip := Vector3(sc_b.x + cos(baffle_angle) * 18.0, mid_y - 7.0, sc_b.y + sin(baffle_angle) * 18.0)
-		_viaduct_span(pieces, rng, baffle_wall, baffle_tip, 15.0, 6.0, false, chaos * 0.4)
-		_monumental_plaza(pieces, rng, baffle_tip + Vector3(0.0, 0.2, 0.0), _yaw_radial(baffle_angle), 2.8, bay + 1)
+		var baffle_r := rng.randf_range(12.0, 34.0)
+		var baffle_tip := Vector3(sc_b.x + cos(baffle_angle) * baffle_r, mid_y - rng.randf_range(5.0, 11.0), sc_b.y + sin(baffle_angle) * baffle_r)
+		if rng.randf() < 0.45:
+			var opp_baffle_wall := _wall_point(shell, fposmod(baffle_angle + PI, TAU), mid_y - 8.0, -10.0)
+			_varied_viaduct_span(pieces, rng, baffle_wall, opp_baffle_wall, 14.5, 5.8, false, maxf(chaos, 0.08), 0.88)
+		else:
+			_viaduct_span(pieces, rng, baffle_wall, baffle_tip, 15.0, 6.0, false, chaos * 0.4)
+			_monumental_plaza(pieces, rng, baffle_tip + Vector3(0.0, 0.2, 0.0), _yaw_radial(baffle_angle), 2.6, bay + 1)
 		bonus_spots.append(baffle_tip + Vector3(0.0, 0.8, 0.0))
 	elif String(bspec.get("density", "medium")) == "sparse":
 		var spur_a := fposmod(zone_axis + (1.05 if bay % 2 == 0 else -1.05) + rng.randf_range(-0.22, 0.22), TAU)
