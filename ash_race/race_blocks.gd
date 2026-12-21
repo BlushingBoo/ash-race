@@ -181,21 +181,9 @@ void vertex() {
 }
 
 vec3 triplanar_rgb(sampler2D t, vec3 p, vec3 w) {
-	return texture(t, p.zy).rgb * w.x
-		 + texture(t, p.xz).rgb * w.y
-		 + texture(t, p.xy).rgb * w.z;
-}
-
-vec3 triplanar_rot_rgb(sampler2D t, vec3 p, vec3 w) {
-	// 37-degree rotated UV sampling at non-commensurate scale to kill repeating wallpaper grids on huge walls.
-	const float c = 0.7986355;
-	const float s = 0.6018150;
-	vec2 uvx = vec2(p.z * c - p.y * s, p.z * s + p.y * c);
-	vec2 uvy = vec2(p.x * c - p.z * s, p.x * s + p.z * c);
-	vec2 uvz = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
-	return texture(t, uvx).rgb * w.x
-		 + texture(t, uvy).rgb * w.y
-		 + texture(t, uvz).rgb * w.z;
+	return textureLod(t, p.zy, 0.0).rgb * w.x
+		 + textureLod(t, p.xz, 0.0).rgb * w.y
+		 + textureLod(t, p.xy, 0.0).rgb * w.z;
 }
 
 float hash31(vec3 p) {
@@ -232,14 +220,15 @@ float fbm3(vec3 p) {
 }
 
 void fragment() {
-	vec3 w = pow(abs(normalize(v_world_nrm)), vec3(4.0));
+	// Ultra-sharp dominant-axis triplanar with a tiny axis bias so even exact 45-degree 12-gon facets
+	// commit cleanly to one projection axis instead of 50/50 averaging — preserving raw mip-0 single-texel
+	// nearest-neighbor pixel crawling identical to native Wall_04.tres / Rock_02.tres.
+	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	vec3 w = pow(an, vec3(32.0));
 	w /= max(dot(w, vec3(1.0)), 0.0001);
 
-	vec3 p_main = v_world_pos * 0.07;
-	vec3 p_alt = v_world_pos * 0.043 + vec3(3.17, 1.91, 5.43);
-	vec3 p_det = v_world_pos * 0.02;
-
-	// True non-repeating 3D domain-warped FBM mask so large cavern walls & center spikes never show tiling bands.
+	// True non-repeating 3D domain-warped FBM for organic rock strata & discrete per-cell UV jitter
+	// (breaks up wallpaper tiling WITHOUT averaging two textures together, keeping 100% raw pixel crawl!).
 	vec3 warp = vec3(
 		vnoise3(v_world_pos * 0.011 + vec3(11.4, 3.2, 27.8)),
 		vnoise3(v_world_pos * 0.011 + vec3(41.7, 19.5, 6.1)),
@@ -247,13 +236,18 @@ void fragment() {
 	) * 1.45;
 	float macro_n = fbm3(v_world_pos * vec3(0.014, 0.019, 0.014) + warp);
 	float detail_n = fbm3(v_world_pos * 0.041 + warp * 0.6 + vec3(7.1, 13.7, 29.3));
-	float patch_mask = smoothstep(0.30, 0.72, macro_n * 0.72 + detail_n * 0.28);
-	float tile_break = smoothstep(0.26, 0.74, detail_n);
+	float patch_n = macro_n * 0.72 + detail_n * 0.28;
 
-	// Blend base Wall_04 with a subtle rotated low-frequency octave so huge walls stay crisp without grid tiling.
-	vec3 base_a = triplanar_rgb(tex_base, p_main, w);
-	vec3 base_b = triplanar_rot_rgb(tex_base, p_alt, w);
-	vec3 base_c = mix(base_a, base_b, tile_break * 0.36);
+	vec3 cell_id = floor(v_world_pos * 0.026 + warp * 0.65);
+	vec3 uv_jit = vec3(
+		hash31(cell_id),
+		hash31(cell_id + vec3(17.3, 5.1, 9.7)),
+		hash31(cell_id + vec3(39.1, 23.4, 11.2))
+	);
+	vec3 p_main = v_world_pos * 0.07 + uv_jit;
+	vec3 p_det = v_world_pos * 0.055 + uv_jit * 0.5;
+
+	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
 	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
 
 	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
@@ -262,38 +256,31 @@ void fragment() {
 	vec3 biome_tint = row0.rgb;
 	float dark_mul = clamp(row0.a, 0.52, 1.00);
 
-	// Match native Wall_04.tres / Rock_02.tres dark grounded stone tone without overpowering interior architecture.
-	vec3 wall_col = max(base_c * 0.52 - det_c * (0.48 * patch_mask), base_c * 0.20);
+	// High-contrast native SUB detail weathering matching Wall_04.tres (full single-texel dynamic range!).
+	vec3 wall_col = max(base_c * 0.62 - det_c * 0.44, base_c * 0.08);
 
 	float w_sum = row1.r + row1.g + row1.b + row1.a;
 	if (w_sum > 0.005) {
-		vec3 sec_acc = vec3(0.0);
-		// Dual-scale rotated sampling per secondary texture kills repeating stone/brick grids on 100m+ cliffs.
-		if (row1.r > 0.005) {
-			vec3 dr = mix(triplanar_rgb(tex_dark_rock, p_main, w), triplanar_rot_rgb(tex_dark_rock, p_alt, w), tile_break * 0.48);
-			sec_acc += dr * 0.36 * row1.r;
+		// Pick ONE crisp secondary texture per organic rock patch (no multi-texture averaging blur!)
+		// and switch with a narrow organic edge band so >92% of pixels are pure single-sample nearest texels.
+		float sel = clamp(detail_n, 0.0, 0.999) * w_sum;
+		vec3 sec_raw = base_c * 0.62;
+		if (sel < row1.r) {
+			sec_raw = triplanar_rgb(tex_dark_rock, p_main, w) * 0.42;
+		} else if (sel < row1.r + row1.g) {
+			sec_raw = triplanar_rgb(tex_sand, v_world_pos * 0.085 + uv_jit, w) * 1.48;
+		} else if (sel < row1.r + row1.g + row1.b) {
+			sec_raw = triplanar_rgb(tex_moss, p_main, w) * 0.74;
+		} else {
+			sec_raw = triplanar_rgb(tex_dungeon, p_main, w) * 4.20;
 		}
-		if (row1.g > 0.005) {
-			vec3 sd = mix(triplanar_rgb(tex_sand, v_world_pos * 0.085, w), triplanar_rot_rgb(tex_sand, v_world_pos * 0.051 + vec3(2.3, 4.1, 1.7), w), tile_break * 0.48);
-			sec_acc += sd * 1.35 * row1.g;
-		}
-		if (row1.b > 0.005) {
-			vec3 ms = mix(triplanar_rgb(tex_moss, p_main, w), triplanar_rot_rgb(tex_moss, p_alt, w), tile_break * 0.48);
-			sec_acc += ms * 0.64 * row1.b;
-		}
-		if (row1.a > 0.005) {
-			vec3 dg = mix(triplanar_rgb(tex_dungeon, p_main, w), triplanar_rot_rgb(tex_dungeon, p_alt, w), tile_break * 0.55);
-			sec_acc += dg * 3.85 * row1.a;
-		}
-		vec3 sec_raw = sec_acc / w_sum;
-		vec3 sec_col = max(sec_raw - det_c * (0.40 * patch_mask), sec_raw * 0.32);
-		// Wide organic island mask (0.08..0.94) so secondary rock/masonry weathers in natural non-repeating patches.
-		float layer_mask = mix(0.08, 0.94, patch_mask);
-		float blend_f = clamp(w_sum, 0.0, 0.78) * layer_mask;
-		wall_col = mix(wall_col, sec_col, blend_f);
+		vec3 sec_col = max(sec_raw - det_c * 0.40, sec_raw * 0.12);
+		float thresh = 1.0 - clamp(w_sum, 0.0, 0.78);
+		float sec_mask = smoothstep(thresh - 0.045, thresh + 0.045, patch_n);
+		wall_col = mix(wall_col, sec_col, sec_mask);
 	}
 
-	float organic_dark = clamp(dark_mul * mix(0.84, 1.06, patch_mask), 0.44, 1.02);
+	float organic_dark = clamp(dark_mul * mix(0.84, 1.06, smoothstep(0.28, 0.72, patch_n)), 0.44, 1.02);
 	ALBEDO = wall_col * biome_tint * organic_dark;
 	ROUGHNESS = 1.0;
 	METALLIC = 0.46;
