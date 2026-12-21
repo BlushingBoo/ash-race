@@ -1,11 +1,10 @@
 extends RefCounted
 
-# Procedural archetype blocks, LUT-calibrated matte triplanar materials matching Idols of Ash's
-# exact 256px @ 0.07-0.095 texel density (~18-23 px/m), and physically grounded non-teal braziers.
+# Watertight procedural archetype blocks & grounded non-teal braziers using strictly
+# Idols of Ash's canonical native campaign textures (Wall_04, Wall_05, Wood_Colorized)
+# at exact native triplanar scale (0.07), TEXTURE_FILTER_NEAREST, roughness=1.0, spec=0.0
+# so every surface shares the game's signature high-frequency pixel noise in motion.
 
-const TEX_SIZE := 256
-
-static var _tex_cache: Dictionary = {}
 static var _mat_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
 static var _shape_cache: Dictionary = {}
@@ -13,29 +12,29 @@ static var _brazier_bowl_mesh: Mesh = null
 static var _brazier_coal_mesh: Mesh = null
 static var _brazier_iron_mat: StandardMaterial3D = null
 
-# All native textures are 256x256. Calibrated to Wall_04 (scale=0.07, eff_lum=0.429) and
-# Wall_05/Rock_02 (scale=0.07, eff_lum=0.326), with roughness=1.0, metallic=0.0.
-const NATIVE_TEX_SPECS := {
-	"native_wall_04": {"path": "res://Art/Textures/Wall_04.png", "scale": 0.070, "tint": Color(0.75, 0.75, 0.74)},
-	"native_wall_05": {"path": "res://Art/Textures/Wall_05.png", "scale": 0.070, "tint": Color(0.57, 0.57, 0.57)},
-	"native_rock": {"path": "res://Art/Textures/Rock.png", "scale": 0.085, "tint": Color(0.84, 0.83, 0.80)},
-	"native_rock_mossy": {"path": "res://Art/Textures/Rock_Mossy_01.png", "scale": 0.080, "tint": Color(0.72, 0.75, 0.70)},
-	"native_dungeon_wall": {"path": "res://Art/Textures/Dungeon_Wall_02.png", "scale": 0.085, "tint": Color(1.0, 0.99, 0.96)},
-	"native_dirt": {"path": "res://Art/Textures/Dirt_Dried_01.png", "scale": 0.080, "tint": Color(0.86, 0.80, 0.70)},
-	"native_tiles": {"path": "res://Art/Textures/Tiles_01.png", "scale": 0.085, "tint": Color(0.68, 0.67, 0.64)},
-	"native_white_plank": {"path": "res://Art/Textures/WhiteWoodPlank_01.png", "scale": 0.095, "tint": Color(0.58, 0.55, 0.50)},
-	"native_bark": {"path": "res://Art/Textures/Bark_01.png", "scale": 0.095, "tint": Color(0.68, 0.64, 0.58)},
-	"native_wood_dark": {"path": "res://Art/Textures/Wood_Colorized.png", "scale": 0.092, "tint": Color(1.0, 0.96, 0.90)},
-}
-
-# 6 custom 256x256 organic seamless multi-octave textures calibrated to ~19-22 texels/m & eff_lum 0.25-0.39.
-const CUSTOM_MAT_SPECS := {
-	"basalt_hex": {"scale": 0.075},
-	"iron_rivet": {"scale": 0.085},
-	"carved_sandstone": {"scale": 0.078},
-	"moss_ashlar": {"scale": 0.078},
-	"timber_scaffold": {"scale": 0.088},
-	"sanctum_glyph": {"scale": 0.075},
+# Exact canonical campaign stone & root materials (measured directly from TallCube.glb,
+# Rock_02.glb, and Roots.glb in idols_of_ash.pck).
+const NATIVE_MAT_SPECS := {
+	"wall_04": {
+		"path": "res://Art/Textures/Wall_04.png",
+		"scale": 0.070,
+		"tint": Color(0.80, 0.80, 0.80),
+	},
+	"wall_05": {
+		"path": "res://Art/Textures/Wall_05.png",
+		"scale": 0.070,
+		"tint": Color(0.57, 0.57, 0.57),
+	},
+	"wall_05_dark": {
+		"path": "res://Art/Textures/Wall_05.png",
+		"scale": 0.070,
+		"tint": Color(0.42, 0.42, 0.43),
+	},
+	"roots_wood": {
+		"path": "res://Art/Textures/Wood_Colorized.png",
+		"scale": 0.375,
+		"tint": Color(1.0, 1.0, 1.0),
+	},
 }
 
 const ALL_BLOCK_TYPES := [
@@ -57,37 +56,29 @@ const ALL_BLOCK_TYPES := [
 func get_material(mat_id: String) -> StandardMaterial3D:
 	if mat_id == "":
 		return null
+	if not NATIVE_MAT_SPECS.has(mat_id):
+		mat_id = "wall_04"
 	if _mat_cache.has(mat_id):
 		return _mat_cache[mat_id]
 
+	var spec: Dictionary = NATIVE_MAT_SPECS[mat_id]
 	var mat := StandardMaterial3D.new()
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
-	mat.uv1_triplanar_sharpness = 1.6
+	mat.uv1_triplanar_sharpness = 1.0
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	mat.roughness = 1.0
 	mat.metallic = 0.0
+	mat.metallic_specular = 0.0
 
-	if CUSTOM_MAT_SPECS.has(mat_id):
-		var spec: Dictionary = CUSTOM_MAT_SPECS[mat_id]
-		var sc: float = float(spec["scale"])
-		mat.albedo_texture = _get_custom_texture(mat_id)
-		mat.uv1_scale = Vector3(sc, sc, sc)
-		_mat_cache[mat_id] = mat
-		return mat
-
-	if NATIVE_TEX_SPECS.has(mat_id):
-		var spec: Dictionary = NATIVE_TEX_SPECS[mat_id]
-		var tpath := String(spec["path"])
-		if ResourceLoader.exists(tpath):
-			mat.albedo_texture = load(tpath)
-		var sc: float = float(spec["scale"])
-		mat.uv1_scale = Vector3(sc, sc, sc)
-		mat.albedo_color = spec["tint"]
-		_mat_cache[mat_id] = mat
-		return mat
-
-	return null
+	var tpath := String(spec["path"])
+	if ResourceLoader.exists(tpath):
+		mat.albedo_texture = load(tpath)
+	var sc: float = float(spec["scale"])
+	mat.uv1_scale = Vector3(sc, sc, sc)
+	mat.albedo_color = spec["tint"]
+	_mat_cache[mat_id] = mat
+	return mat
 
 func apply_material_override(node: Node, mat_id: String) -> void:
 	if mat_id == "":
@@ -198,11 +189,7 @@ func _ensure_brazier_assets() -> void:
 	coals.rings = 1
 	_brazier_coal_mesh = coals
 
-	var imat := StandardMaterial3D.new()
-	imat.albedo_color = Color(0.16, 0.15, 0.14)
-	imat.roughness = 1.0
-	imat.metallic = 0.0
-	_brazier_iron_mat = imat
+	_brazier_iron_mat = get_material("wall_05_dark")
 
 func _build_block_instance(block_type: String, mat_id: String) -> Node3D:
 	var mesh := get_block_mesh(block_type)
@@ -231,24 +218,14 @@ func _build_block_instance(block_type: String, mat_id: String) -> Node3D:
 
 func _default_mat_for(block_type: String) -> String:
 	match block_type:
-		"basalt_cluster":
-			return "basalt_hex"
-		"iron_truss", "iron_cage_ring", "fluted_chute":
-			return "iron_rivet"
-		"timber_balcony", "timber_catwalk":
-			return "timber_scaffold"
-		"stepped_ziggurat":
-			return "carved_sandstone"
-		"hollow_obelisk", "ribbed_vault_arch", "brazier_pillar":
-			return "sanctum_glyph"
+		"basalt_cluster", "iron_truss", "iron_cage_ring", "fluted_chute":
+			return "wall_05_dark"
+		"fractured_slab", "brazier_pillar":
+			return "wall_05"
 		"twisted_root_arch":
-			return "native_bark"
-		"fractured_slab":
-			return "native_wall_05"
-		"spiral_stair_tier":
-			return "native_tiles"
+			return "roots_wood"
 		_:
-			return "native_wall_04"
+			return "wall_04"
 
 func get_block_mesh(block_type: String) -> ArrayMesh:
 	if _mesh_cache.has(block_type):
@@ -299,181 +276,6 @@ func get_block_shape(block_type: String) -> ConcavePolygonShape3D:
 	shape.set_faces(faces)
 	_shape_cache[block_type] = shape
 	return shape
-
-# =============================================================================
-# ORGANIC 256x256 SEAMLESS MULTI-OCTAVE PIXEL-ART TEXTURES
-# Exact 19-22 texels/m PSX pixelation & non-repetitive weathered tonal variation
-# =============================================================================
-
-func _hash_u32(x: int, y: int, seed_v: int) -> float:
-	var n := (x * 374761393 + y * 668265263 + seed_v * 1442695041) & 0x7fffffff
-	n = (n ^ (n >> 13)) * 1274126177
-	n = n ^ (n >> 16)
-	return float(n & 0xffff) / 65535.0
-
-func _build_periodic_grid(period: int, seed_v: int) -> PackedFloat32Array:
-	var g := PackedFloat32Array()
-	g.resize(period * period)
-	for y in period:
-		var row := y * period
-		for x in period:
-			g[row + x] = _hash_u32(x, y, seed_v)
-	return g
-
-func _sample_periodic(grid: PackedFloat32Array, period: int, fx: float, fy: float) -> float:
-	var gx := fx * float(period)
-	var gy := fy * float(period)
-	var x0 := int(floor(gx))
-	var y0 := int(floor(gy))
-	var tx := gx - float(x0)
-	var ty := gy - float(y0)
-	tx = tx * tx * (3.0 - 2.0 * tx)
-	ty = ty * ty * (3.0 - 2.0 * ty)
-	var mask := period - 1
-	var ix0 := x0 & mask
-	var iy0 := y0 & mask
-	var ix1 := (x0 + 1) & mask
-	var iy1 := (y0 + 1) & mask
-	var r0 := iy0 * period
-	var r1 := iy1 * period
-	var a := grid[r0 + ix0] + (grid[r0 + ix1] - grid[r0 + ix0]) * tx
-	var b := grid[r1 + ix0] + (grid[r1 + ix1] - grid[r1 + ix0]) * tx
-	return a + (b - a) * ty
-
-func _get_custom_texture(tex_id: String) -> ImageTexture:
-	if _tex_cache.has(tex_id):
-		return _tex_cache[tex_id]
-
-	var seed_base := 17
-	match tex_id:
-		"basalt_hex": seed_base = 101
-		"iron_rivet": seed_base = 211
-		"carved_sandstone": seed_base = 307
-		"moss_ashlar": seed_base = 409
-		"timber_scaffold": seed_base = 503
-		_: seed_base = 613
-
-	# Precompute 4 seamless periodic noise octaves (4x4, 8x8, 16x16, 32x32) for organic non-repeating look.
-	var g4 := _build_periodic_grid(4, seed_base)
-	var g8 := _build_periodic_grid(8, seed_base + 19)
-	var g16 := _build_periodic_grid(16, seed_base + 43)
-	var g32 := _build_periodic_grid(32, seed_base + 71)
-	var gw := _build_periodic_grid(8, seed_base + 97)
-
-	var buf := PackedByteArray()
-	buf.resize(TEX_SIZE * TEX_SIZE * 3)
-	var inv_sz := 1.0 / float(TEX_SIZE)
-	var idx := 0
-
-	for y in TEX_SIZE:
-		var fy := float(y) * inv_sz
-		for x in TEX_SIZE:
-			var fx := float(x) * inv_sz
-			var n4 := _sample_periodic(g4, 4, fx, fy)
-			var n8 := _sample_periodic(g8, 8, fx, fy)
-			var n16 := _sample_periodic(g16, 16, fx, fy)
-			var n32 := _sample_periodic(g32, 32, fx, fy)
-			var grain := _hash_u32(x, y, seed_base + 131)
-			var fbm := n4 * 0.40 + n8 * 0.28 + n16 * 0.18 + n32 * 0.09 + grain * 0.05
-
-			var r := 0.30
-			var g := 0.30
-			var b := 0.27
-
-			match tex_id:
-				"basalt_hex":
-					# Dark fractured volcanic basalt with noise-warped vertical rock fissures & dusty ash highlights.
-					var warp := (_sample_periodic(gw, 8, fx, fy) - 0.5) * 0.09
-					var col_u := fposmod((fx + warp) * 5.0, 1.0)
-					var crack := 1.0 if (col_u < 0.055 or col_u > 0.945) else 0.0
-					var h_u := fposmod((fy + n8 * 0.14) * 3.0, 1.0)
-					var h_crack := 1.0 if (h_u < 0.032 and n16 > 0.35) else 0.0
-					var v := 0.18 + fbm * 0.17
-					if crack > 0.5 or h_crack > 0.5:
-						v *= 0.42
-					elif col_u < 0.11:
-						v += 0.035
-					r = v * 0.98
-					g = v * 0.99
-					b = v * 1.02
-
-				"iron_rivet":
-					# Matte forged dark iron with broad soot patches, subtle plate seams (only 2 per 12m tile), and muted rust.
-					var wx := (x + int(n8 * 4.0)) & 255
-					var wy := (y + int(n8 * 4.0)) & 255
-					var seam := (wx == 0 or wx == 1 or wx == 128 or wy == 0 or wy == 1 or wy == 128)
-					var v := 0.17 + fbm * 0.16
-					var rust := clampf((n8 * 0.65 + n16 * 0.35 - 0.54) * 2.4, 0.0, 1.0)
-					if seam:
-						v *= 0.45
-					r = v * 1.02 + rust * 0.075
-					g = v * 0.94 + rust * 0.032
-					b = v * 0.88 + rust * 0.010
-
-				"carved_sandstone":
-					# Warm wind-eroded ash sandstone with undulating geological strata & broad weathered patches.
-					var strata := sin((fy * 7.0 + n4 * 0.45 + n8 * 0.22) * TAU) * 0.038
-					var bed := sin((fy * 19.0 + n16 * 0.3) * TAU) * 0.016
-					var v := 0.28 + fbm * 0.19 + strata + bed
-					var crack_y := fposmod(fy * 4.0 + n8 * 0.08, 1.0)
-					if crack_y < 0.025 and n16 > 0.42:
-						v *= 0.62
-					r = v * 1.08
-					g = v * 0.97
-					b = v * 0.77
-
-				"moss_ashlar":
-					# Weathered dark catacomb stone with broad organic damp moss patches & sparse irregular fractures.
-					var v := 0.20 + fbm * 0.19
-					var fx_w := fx + (n8 - 0.5) * 0.06
-					var fy_w := fy + (n4 - 0.5) * 0.06
-					var fissure := absf(sin(fx_w * 3.0 * TAU) * sin(fy_w * 4.0 * TAU))
-					if fissure < 0.035 and n16 > 0.38:
-						v *= 0.48
-					var moss := clampf((n4 * 0.55 + n8 * 0.30 + n16 * 0.15 - 0.50) * 2.6, 0.0, 1.0)
-					r = lerpf(v * 0.98, v * 0.74, moss)
-					g = lerpf(v * 0.97, v * 0.96, moss)
-					b = lerpf(v * 0.87, v * 0.64, moss)
-
-				"timber_scaffold":
-					# Weathered charred rough-hewn timber planks with organic grain (NO repeating horizontal iron straps!).
-					var board_v := fposmod(fy * 6.0 + (n4 - 0.5) * 0.05, 1.0)
-					var board_id := int(floor(fy * 6.0)) & 7
-					var board_tone := _hash_u32(board_id, 7, seed_base) * 0.055
-					var wood_grain := _sample_periodic(g16, 16, fx * 0.25, fy * 1.5) * 0.075
-					var v := 0.20 + board_tone + fbm * 0.14 + wood_grain
-					if board_v < 0.045 or board_v > 0.955:
-						v *= 0.42
-					elif board_v < 0.10:
-						v += 0.025
-					r = v * 1.09
-					g = v * 0.94
-					b = v * 0.75
-
-				_:
-					# sanctum_glyph: pale warm-ash dressed cathedral limestone with subtle large-scale weathering.
-					var row := int(floor(fy * 4.0))
-					var bx := fposmod(fx * 3.0 + float(row % 2) * 0.5, 1.0)
-					var by := fposmod(fy * 4.0, 1.0)
-					var seam := (bx < 0.022 or by < 0.024) and n16 > 0.22
-					var v := 0.29 + fbm * 0.18
-					if seam:
-						v *= 0.58
-					elif bx < 0.05 or by < 0.05:
-						v += 0.022
-					r = v * 1.03
-					g = v * 1.01
-					b = v * 0.91
-
-			buf[idx] = clampi(int(r * 255.0), 0, 255)
-			buf[idx + 1] = clampi(int(g * 255.0), 0, 255)
-			buf[idx + 2] = clampi(int(b * 255.0), 0, 255)
-			idx += 3
-
-	var img := Image.create_from_data(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGB8, buf)
-	var tex := ImageTexture.create_from_image(img)
-	_tex_cache[tex_id] = tex
-	return tex
 
 # =============================================================================
 # LOW-LEVEL OUTWARD-FACING WATERTIGHT MESH PRIMITIVES
