@@ -11,9 +11,9 @@ const DECK_SCENE := "res://Art/BlockoutMeshes/Structure_03_L.glb"
 const CHECKPOINT_DWELL_SECONDS := 0.5
 const OPENING_LIGHT_FADE_SECONDS := 60.0
 const RESPAWN_CENTIPEDE_GRACE_SECONDS := 10.0
-const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 140.0
-const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 18.0
-const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 8.5
+const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 36.0
+const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 14.0
+const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 7.5
 
 class _CentipedeGraceRetreatState extends centipede_state_follow_path:
 	var world_ref: WeakRef
