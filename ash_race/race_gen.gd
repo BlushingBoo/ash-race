@@ -1605,22 +1605,31 @@ func _varied_viaduct_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3,
 		_viaduct_span(pieces, rng, b, tip_b, width, thickness, with_arches, maxf(chaos, 0.08))
 		_broken_end_cap(pieces, rng, tip_b, b, clampf(width / 14.0, 0.85, 1.35))
 
-func _varied_truss_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, cross_scale: float = 1.0, break_chance: float = 0.56) -> void:
+func _varied_truss_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, cross_scale: float = 1.0, break_chance: float = 0.56) -> Array:
+	# Returns every actually built segment {"a": anchored_end, "b": other_end} so callers never
+	# attach cross-girders or spikes to empty air where a beam broke away.
+	var built: Array = []
 	if a.distance_to(b) < 20.0 or rng.randf() >= break_chance:
 		_truss_between(pieces, a, b, cross_scale)
-		return
+		built.append({"a": a, "b": b})
+		return built
 	var roll := rng.randf()
 	if roll < 0.52:
 		var tip_a := a.lerp(b, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-2.8, -0.4), 0.0)
 		var tip_b := b.lerp(a, rng.randf_range(0.24, 0.40)) + Vector3(0.0, rng.randf_range(-2.8, -0.4), 0.0)
 		_truss_between(pieces, a, tip_a, cross_scale)
 		_truss_between(pieces, b, tip_b, cross_scale)
+		built.append({"a": a, "b": tip_a})
+		built.append({"a": b, "b": tip_b})
 	elif roll < 0.76:
 		var tip_a := a.lerp(b, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-3.5, -0.5), 0.0)
 		_truss_between(pieces, a, tip_a, cross_scale)
+		built.append({"a": a, "b": tip_a})
 	else:
 		var tip_b := b.lerp(a, rng.randf_range(0.36, 0.60)) + Vector3(0.0, rng.randf_range(-3.5, -0.5), 0.0)
 		_truss_between(pieces, b, tip_b, cross_scale)
+		built.append({"a": b, "b": tip_b})
+	return built
 
 func _varied_catwalk_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vector3, width_scale: float = 1.25, break_chance: float = 0.54) -> void:
 	if a.distance_to(b) < 18.0 or rng.randf() >= break_chance:
@@ -2473,14 +2482,17 @@ func _bay_bar_spike_abyss(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 	var bar1_b := _core_point(shell, a1, y - rng.randf_range(10.0, 20.0), -8.0) if in_ring else _wall_point(shell, a1, y - rng.randf_range(12.0, 24.0), -8.0)
 	var bar2_a := _wall_point(shell, a2, y - rng.randf_range(10.0, 20.0), -8.0)
 	var bar2_b := _core_point(shell, a3, y - rng.randf_range(24.0, 36.0), -8.0) if in_ring else _wall_point(shell, a3, y - rng.randf_range(28.0, 42.0), -8.0)
-	_varied_truss_span(pieces, rng, bar1_a, bar1_b, 1.15, 0.48)
-	_varied_truss_span(pieces, rng, bar2_a, bar2_b, 1.05, 0.68)
+	var segs1 := _varied_truss_span(pieces, rng, bar1_a, bar1_b, 1.15, 0.48)
+	var segs2 := _varied_truss_span(pieces, rng, bar2_a, bar2_b, 1.05, 0.68)
 
-	# Mid-air diagonal girder (often broken off into a grapple stub!) + hanging cage on ~half of bays only.
-	var cross_a := bar1_a.lerp(bar1_b, rng.randf_range(0.24, 0.46)) + Vector3(0.0, -5.0, 0.0)
-	var cross_b := bar2_a.lerp(bar2_b, rng.randf_range(0.54, 0.76)) + Vector3(0.0, -7.0, 0.0)
-	if bay % 3 != 2:
-		_varied_truss_span(pieces, rng, cross_a, cross_b, 0.9, 0.62)
+	# Diagonal cross-girder anchored directly ON actual built segments of bar1 & bar2 (never floating in air!).
+	if bay % 3 != 2 and not segs1.is_empty() and not segs2.is_empty():
+		var s1: Dictionary = segs1[0]
+		var s2: Dictionary = segs2[segs2.size() - 1]
+		var cross_a: Vector3 = (s1["a"] as Vector3).lerp(s1["b"], rng.randf_range(0.30, 0.68))
+		var cross_b: Vector3 = (s2["a"] as Vector3).lerp(s2["b"], rng.randf_range(0.30, 0.68))
+		if cross_a.distance_to(cross_b) >= 14.0:
+			_varied_truss_span(pieces, rng, cross_a, cross_b, 0.9, 0.62)
 
 	var col_a := fposmod(angle + 0.15, TAU) if in_ring else fposmod(zone_axis + float(bay) * 1.35 + rng.randf_range(-0.3, 0.3), TAU)
 	var col_r := (_core_radius(shell, col_a, y - 18.0) + _wall_radius(shell, col_a, y - 18.0)) * 0.5 if in_ring else rng.randf_range(24.0, 46.0)
@@ -2488,7 +2500,8 @@ func _bay_bar_spike_abyss(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 	var col_pos := Vector3(col_sc.x + cos(col_a) * col_r, y - rng.randf_range(14.0, 24.0), col_sc.y + sin(col_a) * col_r)
 	if bay % 2 == 0:
 		_truss_between(pieces, _wall_point(shell, col_a, y - 12.0, -10.0), col_pos + Vector3(0.0, 6.0, 0.0), 0.95)
-		_varied_truss_span(pieces, rng, (_core_point(shell, col_a, y - 14.0, -8.0) if in_ring else bar1_a.lerp(bar1_b, 0.5)), col_pos + Vector3(0.0, 6.0, 0.0), 0.9, 0.50)
+		var brace_anchor: Vector3 = _core_point(shell, col_a, y - 14.0, -8.0) if in_ring else _wall_point(shell, fposmod(col_a + rng.randf_range(1.15, 1.85), TAU), y - 14.0, -10.0)
+		_varied_truss_span(pieces, rng, brace_anchor, col_pos + Vector3(0.0, 6.0, 0.0), 0.9, 0.50)
 		var cage := _piece_v(PROC_CAGE, col_pos, Vector3(0.0, _yaw_radial(a0), 0.0), Vector3(1.25, rng.randf_range(1.6, 2.4), 1.25))
 		if bay % 4 == 0:
 			_with_light(cage, _biome_light_color("bar_spike_abyss"), 2.5, 22.0)
@@ -2498,10 +2511,16 @@ func _bay_bar_spike_abyss(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 		_box_between(pieces, _wall_point(shell, col_a, col_pos.y - 2.0, -12.0), col_pos, 10.5, 4.6)
 		pieces.append(_piece_v(PROC_BASALT, col_pos + Vector3(0.0, -2.0, 0.0), Vector3(rng.randf_range(-0.22, 0.22), _yaw_radial(col_a), rng.randf_range(-0.18, 0.18)), Vector3(1.35, 1.85, 1.35)))
 
-	# Sharp geometric spikes & cantilevered iron girder spurs protruding off the trusses!
+	# Sharp geometric spikes & cantilevered iron girder spurs mounted strictly onto existing truss segments!
+	var all_segs: Array = []
+	all_segs.append_array(segs1)
+	all_segs.append_array(segs2)
 	for i in 4:
-		var t := 0.22 + float(i) * 0.19
-		var sp_pt := bar1_a.lerp(bar1_b, t) if i % 2 == 0 else bar2_a.lerp(bar2_b, t)
+		if all_segs.is_empty():
+			break
+		var seg: Dictionary = all_segs[i % all_segs.size()]
+		var t := rng.randf_range(0.28, 0.82)
+		var sp_pt: Vector3 = (seg["a"] as Vector3).lerp(seg["b"], t)
 		var sp_a := a0 + float(i) * 1.57
 		var sp_yaw := _yaw_radial(sp_a)
 		if i % 2 == 0:
@@ -2512,7 +2531,9 @@ func _bay_bar_spike_abyss(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 	var opp_perch := _wall_point(shell, a1, y - 16.0, 20.0)
 	_box_between(pieces, _wall_point(shell, a1, y - 16.0, -14.0) + Vector3(0.0, -2.4, 0.0), opp_perch + Vector3(0.0, -2.4, 0.0), 11.0, 4.6)
 	bonus_spots.append(opp_perch + Vector3(0.0, 0.5, 0.0))
-	bonus_spots.append(bar1_a.lerp(bar1_b, 0.5) + Vector3(0.0, 2.0, 0.0))
+	if not segs1.is_empty():
+		var bseg: Dictionary = segs1[0]
+		bonus_spots.append((bseg["a"] as Vector3).lerp(bseg["b"], 0.45) + Vector3(0.0, 2.0, 0.0))
 	return perch + Vector3(0.0, 0.6, 0.0)
 
 func _bay_ash_dunes(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, zone_axis: float, y: float, bay: int, bonus_spots: Array[Vector3]) -> Vector3:
@@ -2766,7 +2787,8 @@ func _bay_glacier_slide(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 		_box_between(pieces, _wall_point(shell, fl_lo_a, fl_lo.y - 2.6, -16.0), fl_lo + Vector3(0.0, -2.6, 0.0), 15.0, 4.8)
 		_fluted_chute_between(pieces, fl_hi + Vector3(0.0, -0.5, 0.0), fl_lo + Vector3(0.0, -0.5, 0.0), 1.45)
 	else:
-		# Broken cross-tunnel iron truss (center-snapped or one-sided grapple spur!) across the tilted chamber.
+		# Broken cross-tunnel iron truss (anchored to wall-rooted fl_lo pier so no beam or basalt floats!).
+		_box_between(pieces, _wall_point(shell, fl_lo_a, fl_lo.y - 2.6, -16.0), fl_lo + Vector3(0.0, -2.6, 0.0), 14.0, 4.6)
 		_varied_truss_span(pieces, rng, roof_mid + Vector3(0.0, -1.4, 0.0), fl_lo + Vector3(0.0, -1.4, 0.0), 1.15, 0.65)
 		pieces.append(_piece_v(PROC_BASALT, fl_lo + Vector3(0.0, -2.0, 0.0), Vector3(0.18, _yaw_radial(fl_lo_a), 0.0), Vector3(1.5, 1.9, 1.5)))
 

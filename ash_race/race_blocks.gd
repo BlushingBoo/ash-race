@@ -11,38 +11,39 @@ static var _shape_cache: Dictionary = {}
 static var _brazier_bowl_mesh: Mesh = null
 static var _brazier_coal_mesh: Mesh = null
 static var _brazier_iron_mat: Material = null
+static var _dark_iron_shader: Shader = null
 static var _biome_shell_shader: Shader = null
 static var _biome_shell_textures: Dictionary = {}
 var _biome_shell_mat: ShaderMaterial = null
 
 # Per-biome wall & inner-spike weathering styles:
-# - dark: gentle linear value multiplier (0.80..1.00) calibrated to stay in the same brightness
+# - dark: gentle linear value multiplier (0.56..0.98) calibrated to stay in the same brightness
 #   family as inner level geometry (Rock_01.tres ~0.15 lin, Wall_04.tres ~0.14-0.16 lin)
 # - tint: clean subtle hue tint echoing the biome's dominant material palette
-# - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (Dungeon_Wall_04)]
+# - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (reserved 0.0: never paint repeating bricks onto natural cavern outer walls)]
 const BIOME_WALL_STYLES := {
-	"sanctum_cloister": {"dark": 0.96, "tint": Color(0.95, 0.95, 1.00), "w": [0.00, 0.00, 0.00, 0.54]},
+	"sanctum_cloister": {"dark": 0.90, "tint": Color(0.94, 0.94, 1.00), "w": [0.36, 0.00, 0.00, 0.00]},
 	"outer_abyss": {"dark": 0.72, "tint": Color(0.94, 0.86, 0.86), "w": [0.58, 0.00, 0.00, 0.00]},
-	"central_monolith": {"dark": 0.70, "tint": Color(0.90, 0.86, 0.98), "w": [0.54, 0.00, 0.00, 0.18]},
-	"shattered_collapse": {"dark": 0.84, "tint": Color(0.98, 0.92, 0.88), "w": [0.54, 0.12, 0.00, 0.00]},
+	"central_monolith": {"dark": 0.70, "tint": Color(0.90, 0.86, 0.98), "w": [0.56, 0.00, 0.00, 0.00]},
+	"shattered_collapse": {"dark": 0.84, "tint": Color(0.98, 0.92, 0.88), "w": [0.54, 0.14, 0.00, 0.00]},
 	"root_labyrinth": {"dark": 0.82, "tint": Color(0.86, 0.97, 0.84), "w": [0.00, 0.00, 0.72, 0.00]},
 	"spire_chasm": {"dark": 0.70, "tint": Color(0.95, 0.86, 0.88), "w": [0.60, 0.00, 0.00, 0.00]},
 	"void_chasm": {"dark": 0.58, "tint": Color(0.84, 0.86, 0.98), "w": [0.64, 0.00, 0.00, 0.00]},
-	"cantilever_shelves": {"dark": 0.92, "tint": Color(0.99, 0.95, 0.90), "w": [0.20, 0.38, 0.00, 0.00]},
-	"split_canyon": {"dark": 0.86, "tint": Color(0.96, 0.90, 0.94), "w": [0.18, 0.00, 0.00, 0.48]},
-	"sunken_warren": {"dark": 0.76, "tint": Color(0.94, 0.88, 0.90), "w": [0.10, 0.00, 0.00, 0.64]},
-	"balcony_chasm": {"dark": 0.92, "tint": Color(0.97, 0.92, 0.93), "w": [0.00, 0.00, 0.00, 0.50]},
+	"cantilever_shelves": {"dark": 0.92, "tint": Color(0.99, 0.95, 0.90), "w": [0.22, 0.38, 0.00, 0.00]},
+	"split_canyon": {"dark": 0.84, "tint": Color(0.96, 0.90, 0.94), "w": [0.44, 0.10, 0.00, 0.00]},
+	"sunken_warren": {"dark": 0.74, "tint": Color(0.94, 0.88, 0.90), "w": [0.48, 0.00, 0.18, 0.00]},
+	"balcony_chasm": {"dark": 0.90, "tint": Color(0.97, 0.92, 0.93), "w": [0.34, 0.12, 0.00, 0.00]},
 	"bar_spike_abyss": {"dark": 0.56, "tint": Color(0.92, 0.80, 0.82), "w": [0.72, 0.00, 0.00, 0.00]},
 	"ash_dunes": {"dark": 0.98, "tint": Color(1.00, 0.95, 0.86), "w": [0.00, 0.66, 0.00, 0.00]},
-	"buried_sand_shrine": {"dark": 0.92, "tint": Color(0.99, 0.92, 0.85), "w": [0.00, 0.68, 0.00, 0.12]},
+	"buried_sand_shrine": {"dark": 0.92, "tint": Color(0.99, 0.92, 0.85), "w": [0.12, 0.66, 0.00, 0.00]},
 	"twin_rim_canyon": {"dark": 0.86, "tint": Color(0.89, 0.97, 0.89), "w": [0.12, 0.00, 0.58, 0.00]},
-	"spindle_catwalks": {"dark": 0.80, "tint": Color(0.88, 0.91, 0.98), "w": [0.30, 0.00, 0.00, 0.40]},
-	"obelisk_cloister_ring": {"dark": 0.84, "tint": Color(0.91, 0.88, 0.98), "w": [0.00, 0.00, 0.00, 0.60]},
-	"glacier_slide": {"dark": 0.82, "tint": Color(0.86, 0.93, 1.00), "w": [0.52, 0.00, 0.00, 0.12]},
-	"corkscrew_descent": {"dark": 0.82, "tint": Color(0.95, 0.89, 0.95), "w": [0.16, 0.00, 0.00, 0.52]},
-	"overhang_traverse": {"dark": 0.72, "tint": Color(0.86, 0.91, 0.98), "w": [0.58, 0.00, 0.00, 0.12]},
-	"hallway_chimney": {"dark": 0.78, "tint": Color(0.91, 0.92, 0.97), "w": [0.00, 0.00, 0.00, 0.64]},
-	"stairwell_gauntlet": {"dark": 0.84, "tint": Color(0.93, 0.91, 0.96), "w": [0.00, 0.00, 0.00, 0.60]},
+	"spindle_catwalks": {"dark": 0.78, "tint": Color(0.88, 0.91, 0.98), "w": [0.54, 0.00, 0.00, 0.00]},
+	"obelisk_cloister_ring": {"dark": 0.82, "tint": Color(0.91, 0.88, 0.98), "w": [0.46, 0.00, 0.10, 0.00]},
+	"glacier_slide": {"dark": 0.82, "tint": Color(0.86, 0.93, 1.00), "w": [0.54, 0.00, 0.00, 0.00]},
+	"corkscrew_descent": {"dark": 0.80, "tint": Color(0.95, 0.89, 0.95), "w": [0.48, 0.00, 0.00, 0.00]},
+	"overhang_traverse": {"dark": 0.72, "tint": Color(0.86, 0.91, 0.98), "w": [0.60, 0.00, 0.00, 0.00]},
+	"hallway_chimney": {"dark": 0.76, "tint": Color(0.91, 0.92, 0.97), "w": [0.50, 0.00, 0.00, 0.00]},
+	"stairwell_gauntlet": {"dark": 0.82, "tint": Color(0.93, 0.91, 0.96), "w": [0.44, 0.00, 0.00, 0.00]},
 	"chute_funnel": {"dark": 0.64, "tint": Color(0.93, 0.84, 0.86), "w": [0.66, 0.00, 0.00, 0.00]},
 }
 
@@ -180,10 +181,10 @@ void vertex() {
 	v_world_nrm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
-vec3 triplanar_rgb(sampler2D t, vec3 p, vec3 w) {
-	return textureLod(t, p.zy, 0.0).rgb * w.x
-		 + textureLod(t, p.xz, 0.0).rgb * w.y
-		 + textureLod(t, p.xy, 0.0).rgb * w.z;
+vec3 triplanar_rot_rgb(sampler2D t, vec3 p, vec3 w, mat2 rot, vec2 jit) {
+	return textureLod(t, rot * p.zy + jit, 0.0).rgb * w.x
+		 + textureLod(t, rot * p.xz + jit, 0.0).rgb * w.y
+		 + textureLod(t, rot * p.xy + jit, 0.0).rgb * w.z;
 }
 
 float hash31(vec3 p) {
@@ -238,17 +239,21 @@ void fragment() {
 	float detail_n = fbm3(v_world_pos * 0.041 + warp * 0.6 + vec3(7.1, 13.7, 29.3));
 	float patch_n = macro_n * 0.72 + detail_n * 0.28;
 
-	vec3 cell_id = floor(v_world_pos * 0.026 + warp * 0.65);
-	vec3 uv_jit = vec3(
+	vec3 cell_id = floor(v_world_pos * 0.052 + warp * 1.35);
+	vec2 uv_jit = vec2(
 		hash31(cell_id),
-		hash31(cell_id + vec3(17.3, 5.1, 9.7)),
-		hash31(cell_id + vec3(39.1, 23.4, 11.2))
+		hash31(cell_id + vec3(17.3, 5.1, 9.7))
 	);
-	vec3 p_main = v_world_pos * 0.07 + uv_jit;
-	vec3 p_det = v_world_pos * 0.055 + uv_jit * 0.5;
+	float cell_ang = hash31(cell_id + vec3(71.3, 19.7, 43.1)) * 6.2831853;
+	float cs = cos(cell_ang);
+	float sn = sin(cell_ang);
+	mat2 cell_rot = mat2(vec2(cs, -sn), vec2(sn, cs));
 
-	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
-	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
+	vec3 p_main = v_world_pos * 0.07;
+	vec3 p_det = v_world_pos * 0.055;
+
+	vec3 base_c = triplanar_rot_rgb(tex_base, p_main, w, cell_rot, uv_jit);
+	vec3 det_c = triplanar_rot_rgb(tex_detail, p_det, w, cell_rot, uv_jit * 0.5);
 
 	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
 	vec4 row0 = texture(biome_lut, vec2(u, 0.25));
@@ -261,18 +266,18 @@ void fragment() {
 
 	float w_sum = row1.r + row1.g + row1.b + row1.a;
 	if (w_sum > 0.005) {
-		// Pick ONE crisp secondary texture per organic rock patch (no multi-texture averaging blur!)
-		// and switch with a narrow organic edge band so >92% of pixels are pure single-sample nearest texels.
+		// Pick ONE crisp secondary rock texture per organic warped patch (no multi-texture averaging blur
+		// and no repeating brick wallpaper!), keeping >92% of pixels pure single-sample nearest texels.
 		float sel = clamp(detail_n, 0.0, 0.999) * w_sum;
 		vec3 sec_raw = base_c * 0.62;
 		if (sel < row1.r) {
-			sec_raw = triplanar_rgb(tex_dark_rock, p_main, w) * 0.42;
+			sec_raw = triplanar_rot_rgb(tex_dark_rock, p_main, w, cell_rot, uv_jit) * 0.46;
 		} else if (sel < row1.r + row1.g) {
-			sec_raw = triplanar_rgb(tex_sand, v_world_pos * 0.085 + uv_jit, w) * 1.48;
+			sec_raw = triplanar_rot_rgb(tex_sand, v_world_pos * 0.085, w, cell_rot, uv_jit) * 1.48;
 		} else if (sel < row1.r + row1.g + row1.b) {
-			sec_raw = triplanar_rgb(tex_moss, p_main, w) * 0.74;
+			sec_raw = triplanar_rot_rgb(tex_moss, p_main, w, cell_rot, uv_jit) * 0.74;
 		} else {
-			sec_raw = triplanar_rgb(tex_dungeon, p_main, w) * 4.20;
+			sec_raw = triplanar_rot_rgb(tex_dark_rock, p_main * 1.12, w, cell_rot, uv_jit) * 0.52;
 		}
 		vec3 sec_col = max(sec_raw - det_c * 0.40, sec_raw * 0.12);
 		float thresh = 1.0 - clamp(w_sum, 0.0, 0.78);
@@ -289,6 +294,60 @@ void fragment() {
 """
 		_biome_shell_shader = sh
 
+func _get_dark_iron_material() -> ShaderMaterial:
+	_ensure_biome_shell_resources()
+	if _dark_iron_shader == null:
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D tex_iron : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_grit : source_color, filter_nearest, repeat_enable;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_nrm;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_nrm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+vec3 tri_nearest(sampler2D t, vec3 p, vec3 w) {
+	return textureLod(t, p.zy, 0.0).rgb * w.x
+		 + textureLod(t, p.xz, 0.0).rgb * w.y
+		 + textureLod(t, p.xy, 0.0).rgb * w.z;
+}
+
+void fragment() {
+	// Dominant-axis mip-0 nearest sampling preserves crisp high-contrast pixel crawl on dark iron
+	// U-chutes, lattice trusses, and cages without StandardMaterial3D's SUB black-crush.
+	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	vec3 w = pow(an, vec3(32.0));
+	w /= max(dot(w, vec3(1.0)), 0.0001);
+
+	vec3 base_c = tri_nearest(tex_iron, v_world_pos * 0.11, w);
+	vec3 grit_c = tri_nearest(tex_grit, v_world_pos * 0.055, w);
+
+	// Steepened iron contrast + proportionally scaled SUB keeps the dark charcoal-iron look
+	// (~2.5x darker than Wall_04) with ~54% texel-to-texel contrast so metal beams & U-chutes crawl vividly.
+	vec3 iron_hi = pow(max(base_c, vec3(0.0)), vec3(1.55));
+	vec3 dark_iron = max(iron_hi * 0.24 - grit_c * 0.14, iron_hi * 0.015);
+	ALBEDO = dark_iron * vec3(0.92, 0.94, 0.98);
+	ROUGHNESS = 1.0;
+	METALLIC = 0.42;
+	SPECULAR = 0.0;
+}
+"""
+		_dark_iron_shader = sh
+	var smat := ShaderMaterial.new()
+	smat.shader = _dark_iron_shader
+	if _biome_shell_textures.get("tex_dark_rock") != null:
+		smat.set_shader_parameter("tex_iron", _biome_shell_textures["tex_dark_rock"])
+	if _biome_shell_textures.get("tex_detail") != null:
+		smat.set_shader_parameter("tex_grit", _biome_shell_textures["tex_detail"])
+	return smat
+
 func get_material(mat_id: String) -> Material:
 	if mat_id == "":
 		return null
@@ -298,6 +357,11 @@ func get_material(mat_id: String) -> Material:
 		mat_id = "wall_04"
 	if _mat_cache.has(mat_id):
 		return _mat_cache[mat_id]
+
+	if mat_id == "wall_05_dark":
+		var iron_mat := _get_dark_iron_material()
+		_mat_cache[mat_id] = iron_mat
+		return iron_mat
 
 	var spec: Dictionary = NATIVE_MAT_SPECS[mat_id]
 	var rpath := String(spec["res"])
