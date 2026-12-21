@@ -762,6 +762,28 @@ func _build_shell(rng: RandomNumberGenerator, radius: float, top_y: float, botto
 		angles.append(float(p[0]))
 		vertex_mul.append(float(p[1]))
 
+	# Enforce strict 2D convexity on the 12-gon cross-section so each facet's horizontal
+	# width padding (+52m) always extends strictly behind neighboring facets into solid rock
+	# and can never poke into the open cavern to create a corner catch-ledge.
+	for _pass in 4:
+		for s in sides:
+			var prev_s := (s - 1 + sides) % sides
+			var next_s := (s + 1) % sides
+			var p_prev := Vector2(cos(angles[prev_s]) * vertex_mul[prev_s], sin(angles[prev_s]) * vertex_mul[prev_s])
+			var p_next := Vector2(cos(angles[next_s]) * vertex_mul[next_s], sin(angles[next_s]) * vertex_mul[next_s])
+			var dir := Vector2(cos(angles[s]), sin(angles[s]))
+			var n_perp := Vector2(-dir.y, dir.x)
+			var edge := p_next - p_prev
+			var denom := edge.dot(n_perp)
+			if absf(denom) > 0.0001:
+				var u := clampf(-p_prev.dot(n_perp) / denom, 0.0, 1.0)
+				var r_chord := (p_prev + edge * u).dot(dir)
+				if vertex_mul[s] < r_chord * 1.025:
+					vertex_mul[s] = r_chord * 1.025
+	max_vm = 1.0
+	for vm_v in vertex_mul:
+		max_vm = maxf(max_vm, vm_v)
+
 	# Biome-driven outer cavern radius & lateral-center (slant/switchback/helix) profile:
 	# - Dense/claustrophobic biomes steeply funnel the outer cavern walls inward (<= 18° from vertical,
 	#   i.e. >= 71° from horizontal — guaranteed too steep to walk, stand, or climb on!)
@@ -1274,14 +1296,20 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 				y_axis = -y_axis
 				x_axis = -x_axis
 
-			# Per-facet convex vs concave mitering (handles radius funnels AND slanted/switchback/helical bends cleanly!).
+			# Per-facet convex vs concave mitering (handles radius funnels AND slanted/switchback/helical bends cleanly!):
+			# - Concave crease: extend 10.0m cleanly behind the neighboring slab's solid rock.
+			# - Coplanar seam: tiny 0.5m coplanar overlap.
+			# - Convex crease (e.g. inward slope -> vertical/outward wall, or vertical -> outward flare):
+			#   lower slab stops flush at crease (pad_top = 0.0) while upper slab extends 0.75m past the crease
+			#   (pad_bot = 0.75), burying the lower slab's upward-facing top edge cleanly behind solid rock so
+			#   any tiny lip faces strictly downward (harmless overhang) and a sliding player can never catch an upward ledge!
 			var n_out := Vector2(z_axis.x, z_axis.z).normalized()
-			var facet_r := (r0_u + r1_u) * 0.5
-			var f_here := s_here * facet_r + dc_here.dot(n_out)
-			var f_above := s_above * facet_r + dc_above.dot(n_out)
-			var f_below := s_below * facet_r + dc_below.dot(n_out)
-			var pad_top := 10.0 if f_here >= f_above - 0.002 else 1.2
-			var pad_bot := 10.0 if f_below >= f_here - 0.002 else 1.2
+			var d_facet := maxf(1.0, (Vector2(mid_top.x - c0.x, mid_top.z - c0.y).dot(n_out)) / maxf(0.001, m0))
+			var f_here := s_here * d_facet + dc_here.dot(n_out)
+			var f_above := s_above * d_facet + dc_above.dot(n_out)
+			var f_below := s_below * d_facet + dc_below.dot(n_out)
+			var pad_top := 10.0 if f_here > f_above + 0.002 else (0.5 if f_here >= f_above - 0.0001 else 0.0)
+			var pad_bot := 10.0 if f_below > f_here + 0.002 else (0.5 if f_below >= f_here - 0.0001 else 0.75)
 
 			var shear_x := absf(up_vec.dot(x_axis))
 			var width := maxf(chord_top.length(), chord_bot.length()) + shear_x + 52.0
