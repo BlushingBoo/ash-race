@@ -919,10 +919,26 @@ func _finalize_native_piece(node: Node3D, path: String, mat_id: String) -> void:
 	if _should_auto_collide(path) and not _has_collision_body(node):
 		_ensure_trimesh_collision(node)
 	_set_piece_collision(node)
+	var blocks = _get_blocks()
+	if blocks != null:
+		if path.find("sand_shelf") != -1:
+			var sand_mesh := node.find_child("Sand_Shelf_Sand", true, false)
+			if sand_mesh is MeshInstance3D:
+				sand_mesh.material_override = blocks.get_walkable_sand_material()
+		elif path.find("Shrub_01") != -1:
+			var is_bb := path.ends_with(".tscn")
+			_override_all_meshes(node, blocks.get_shrub_material(is_bb))
 	if mat_id != "" and _should_override_material(path):
-		var blocks = _get_blocks()
 		if blocks != null:
 			blocks.apply_material_override(node, mat_id)
+
+func _override_all_meshes(node: Node, mat: Material) -> void:
+	if mat == null:
+		return
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for child in node.get_children():
+		_override_all_meshes(child, mat)
 
 func _spawn_transform(path: String, xform: Transform3D, mat_id: String = "") -> Node3D:
 	var packed := _load_packed(path)

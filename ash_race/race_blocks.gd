@@ -12,6 +12,9 @@ static var _brazier_bowl_mesh: Mesh = null
 static var _brazier_coal_mesh: Mesh = null
 static var _brazier_iron_mat: Material = null
 static var _dark_iron_shader: Shader = null
+static var _walkable_sand_shader: Shader = null
+static var _shrub_mesh_shader: Shader = null
+static var _shrub_sprite_shader: Shader = null
 static var _biome_shell_shader: Shader = null
 static var _biome_shell_textures: Dictionary = {}
 var _biome_shell_mat: ShaderMaterial = null
@@ -20,7 +23,7 @@ var _biome_shell_mat: ShaderMaterial = null
 # - dark: gentle linear value multiplier (0.56..0.98) calibrated to stay in the same brightness
 #   family as inner level geometry (Rock_01.tres ~0.15 lin, Wall_04.tres ~0.14-0.16 lin)
 # - tint: clean subtle hue tint echoing the biome's dominant material palette
-# - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (reserved 0.0: never paint repeating bricks onto natural cavern outer walls)]
+# - w: [w_dark_rock (Wall_05), w_sandstone (Dirt_Dried_01), w_moss (Rock_Mossy_01), w_dungeon (reserved 0.0: never paint repeating bricks onto natural cavern outer walls)]
 const BIOME_WALL_STYLES := {
 	"sanctum_cloister": {"dark": 0.90, "tint": Color(0.94, 0.94, 1.00), "w": [0.36, 0.00, 0.00, 0.00]},
 	"outer_abyss": {"dark": 0.72, "tint": Color(0.94, 0.86, 0.86), "w": [0.58, 0.00, 0.00, 0.00]},
@@ -29,13 +32,13 @@ const BIOME_WALL_STYLES := {
 	"root_labyrinth": {"dark": 0.82, "tint": Color(0.86, 0.97, 0.84), "w": [0.00, 0.00, 0.72, 0.00]},
 	"spire_chasm": {"dark": 0.70, "tint": Color(0.95, 0.86, 0.88), "w": [0.60, 0.00, 0.00, 0.00]},
 	"void_chasm": {"dark": 0.58, "tint": Color(0.84, 0.86, 0.98), "w": [0.64, 0.00, 0.00, 0.00]},
-	"cantilever_shelves": {"dark": 0.92, "tint": Color(0.99, 0.95, 0.90), "w": [0.22, 0.38, 0.00, 0.00]},
+	"cantilever_shelves": {"dark": 0.92, "tint": Color(0.99, 0.95, 0.90), "w": [0.24, 0.24, 0.00, 0.00]},
 	"split_canyon": {"dark": 0.84, "tint": Color(0.96, 0.90, 0.94), "w": [0.44, 0.10, 0.00, 0.00]},
 	"sunken_warren": {"dark": 0.74, "tint": Color(0.94, 0.88, 0.90), "w": [0.48, 0.00, 0.18, 0.00]},
 	"balcony_chasm": {"dark": 0.90, "tint": Color(0.97, 0.92, 0.93), "w": [0.34, 0.12, 0.00, 0.00]},
 	"bar_spike_abyss": {"dark": 0.56, "tint": Color(0.92, 0.80, 0.82), "w": [0.72, 0.00, 0.00, 0.00]},
-	"ash_dunes": {"dark": 0.98, "tint": Color(1.00, 0.95, 0.86), "w": [0.00, 0.66, 0.00, 0.00]},
-	"buried_sand_shrine": {"dark": 0.92, "tint": Color(0.99, 0.92, 0.85), "w": [0.12, 0.66, 0.00, 0.00]},
+	"ash_dunes": {"dark": 0.96, "tint": Color(1.00, 0.94, 0.84), "w": [0.06, 0.38, 0.00, 0.00]},
+	"buried_sand_shrine": {"dark": 0.92, "tint": Color(0.98, 0.90, 0.82), "w": [0.16, 0.34, 0.00, 0.00]},
 	"twin_rim_canyon": {"dark": 0.86, "tint": Color(0.89, 0.97, 0.89), "w": [0.12, 0.00, 0.58, 0.00]},
 	"spindle_catwalks": {"dark": 0.78, "tint": Color(0.88, 0.91, 0.98), "w": [0.54, 0.00, 0.00, 0.00]},
 	"obelisk_cloister_ring": {"dark": 0.82, "tint": Color(0.91, 0.88, 0.98), "w": [0.46, 0.00, 0.10, 0.00]},
@@ -138,8 +141,8 @@ func configure_biome_shell(biome_zones: Array, top_y: float, bottom_y: float) ->
 	smat.set_shader_parameter("biome_lut", lut_tex)
 	smat.set_shader_parameter("top_y", top_y)
 	smat.set_shader_parameter("inv_span", 1.0 / span)
-	for key in _biome_shell_textures.keys():
-		if _biome_shell_textures[key] != null:
+	for key in ["tex_base", "tex_detail", "tex_dark_rock", "tex_sand", "tex_moss", "tex_dungeon"]:
+		if _biome_shell_textures.get(key) != null:
 			smat.set_shader_parameter(key, _biome_shell_textures[key])
 	_biome_shell_mat = smat
 	return smat
@@ -150,7 +153,9 @@ func _ensure_biome_shell_resources() -> void:
 			"tex_base": "res://Art/Textures/Wall_04.png",
 			"tex_detail": "res://Art/Textures/Shell_Colorized.png",
 			"tex_dark_rock": "res://Art/Textures/Wall_05.png",
-			"tex_sand": "res://Art/Textures/Sand_Colorized.png",
+			"tex_sand": "res://Art/Textures/Dirt_Dried_01.png",
+			"tex_sand_floor": "res://Art/Textures/Sand_Colorized.png",
+			"tex_shrub": "res://Art/Textures/Shrub_01.png",
 			"tex_moss": "res://Art/Textures/Rock_Mossy_01.png",
 			"tex_dungeon": "res://Art/Textures/Dungeon_Wall_04.png",
 		}
@@ -273,7 +278,7 @@ void fragment() {
 		if (sel < row1.r) {
 			sec_raw = triplanar_rot_rgb(tex_dark_rock, p_main, w, cell_rot, uv_jit) * 0.46;
 		} else if (sel < row1.r + row1.g) {
-			sec_raw = triplanar_rot_rgb(tex_sand, v_world_pos * 0.085, w, cell_rot, uv_jit) * 1.48;
+			sec_raw = triplanar_rot_rgb(tex_sand, v_world_pos * 0.068, w, cell_rot, uv_jit) * 0.88;
 		} else if (sel < row1.r + row1.g + row1.b) {
 			sec_raw = triplanar_rot_rgb(tex_moss, p_main, w, cell_rot, uv_jit) * 0.74;
 		} else {
@@ -346,6 +351,130 @@ void fragment() {
 		smat.set_shader_parameter("tex_iron", _biome_shell_textures["tex_dark_rock"])
 	if _biome_shell_textures.get("tex_detail") != null:
 		smat.set_shader_parameter("tex_grit", _biome_shell_textures["tex_detail"])
+	return smat
+
+func get_walkable_sand_material() -> ShaderMaterial:
+	if _mat_cache.has("_walkable_sand"):
+		return _mat_cache["_walkable_sand"]
+	_ensure_biome_shell_resources()
+	if _walkable_sand_shader == null:
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D tex_sand : source_color, filter_nearest, repeat_enable;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_nrm;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_nrm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+void fragment() {
+	// Explicit mip-0 nearest world-triplanar at native Sand_Shelf density (0.24 tiles/m) so walkable
+	// sand keeps crisp high-frequency pixel crawl and NEVER blurs out to low mips at grazing angles.
+	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	vec3 w = pow(an, vec3(32.0));
+	w /= max(dot(w, vec3(1.0)), 0.0001);
+	vec3 p = v_world_pos * 0.24;
+	vec3 c = textureLod(tex_sand, p.zy, 0.0).rgb * w.x
+		   + textureLod(tex_sand, p.xz, 0.0).rgb * w.y
+		   + textureLod(tex_sand, p.xy, 0.0).rgb * w.z;
+	ALBEDO = c * 0.90;
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+	SPECULAR = 0.0;
+}
+"""
+		_walkable_sand_shader = sh
+	var smat := ShaderMaterial.new()
+	smat.shader = _walkable_sand_shader
+	if _biome_shell_textures.get("tex_sand_floor") != null:
+		smat.set_shader_parameter("tex_sand", _biome_shell_textures["tex_sand_floor"])
+	_mat_cache["_walkable_sand"] = smat
+	return smat
+
+func get_shrub_material(is_billboard: bool) -> ShaderMaterial:
+	var key := "_shrub_sprite" if is_billboard else "_shrub_mesh"
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	_ensure_biome_shell_resources()
+	if is_billboard and _shrub_sprite_shader == null:
+		var sh_s := Shader.new()
+		sh_s.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D tex_shrub : source_color, filter_nearest, repeat_disable;
+
+varying vec3 v_up_view;
+
+void vertex() {
+	vec3 scale_v = vec3(
+		length(MODEL_MATRIX[0].xyz),
+		length(MODEL_MATRIX[1].xyz),
+		length(MODEL_MATRIX[2].xyz)
+	);
+	vec3 right_w = normalize(cross(vec3(0.0, 1.0, 0.0), INV_VIEW_MATRIX[2].xyz));
+	vec3 fwd_w = normalize(cross(right_w, vec3(0.0, 1.0, 0.0)));
+	mat4 bb = mat4(
+		vec4(right_w * scale_v.x, 0.0),
+		vec4(0.0, scale_v.y, 0.0, 0.0),
+		vec4(fwd_w * scale_v.z, 0.0),
+		MODEL_MATRIX[3]
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bb;
+	v_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}
+
+void fragment() {
+	vec4 tex = textureLod(tex_shrub, UV, 0.0);
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	// Upward-biased hemispherical normal + subtle metallic diffuse damping keeps bushes
+	// legible and naturally shaded instead of blowing out under the player's lantern.
+	NORMAL = normalize(mix(NORMAL, normalize(v_up_view), 0.62));
+	ALBEDO = tex.rgb * vec3(0.76, 0.75, 0.72);
+	ROUGHNESS = 1.0;
+	METALLIC = 0.25;
+	SPECULAR = 0.0;
+}
+"""
+		_shrub_sprite_shader = sh_s
+	elif not is_billboard and _shrub_mesh_shader == null:
+		var sh_m := Shader.new()
+		sh_m.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D tex_shrub : source_color, filter_nearest, repeat_disable;
+
+varying vec3 v_up_view;
+
+void vertex() {
+	v_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}
+
+void fragment() {
+	vec4 tex = textureLod(tex_shrub, UV, 0.0);
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	NORMAL = normalize(mix(NORMAL, normalize(v_up_view), 0.62));
+	ALBEDO = tex.rgb * vec3(0.76, 0.75, 0.72);
+	ROUGHNESS = 1.0;
+	METALLIC = 0.25;
+	SPECULAR = 0.0;
+}
+"""
+		_shrub_mesh_shader = sh_m
+	var smat := ShaderMaterial.new()
+	smat.shader = _shrub_sprite_shader if is_billboard else _shrub_mesh_shader
+	if _biome_shell_textures.get("tex_shrub") != null:
+		smat.set_shader_parameter("tex_shrub", _biome_shell_textures["tex_shrub"])
+	_mat_cache[key] = smat
 	return smat
 
 func get_material(mat_id: String) -> Material:

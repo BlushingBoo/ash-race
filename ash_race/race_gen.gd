@@ -1413,7 +1413,7 @@ func _add_finish_sanctuary(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 				var pillar_pos := fc3 + Vector3(cos(a) * 48.0, bottom_y - 2.0, sin(a) * 48.0)
 				pieces.append(_piece_v(TOWER, pillar_pos, Vector3(0.0, _yaw_radial(a), 0.0), Vector3(3.0, 2.35, 3.0)))
 				_box_between(pieces, _wall_point(shell, a, finish_y + 28.0, -8.0), fc3 + Vector3(cos(a) * 48.0, finish_y + 38.0, sin(a) * 48.0), 13.0, 8.0)
-				pieces.append(_piece_v(RAMPS[2], fc3 + Vector3(cos(a) * 31.0, bottom_y + 1.0, sin(a) * 31.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(6.2, 4.4, 6.2)))
+				pieces.append(_piece_v(RAMPS[2], fc3 + Vector3(cos(a) * 31.0, bottom_y - 0.35, sin(a) * 31.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(6.2, 4.2, 6.2)))
 		"twin_bridge_crucible":
 			for i in 4:
 				var a := fposmod(angle + float(i) * (PI * 0.5), TAU)
@@ -1424,14 +1424,14 @@ func _add_finish_sanctuary(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 				else:
 					_viaduct_span(pieces, rng, _wall_point(shell, a, finish_y + 22.0, -8.0), rim_pt + Vector3(0.0, -1.0, 0.0), 14.0, 5.4, false, 0.0)
 				var diag := fposmod(a + PI * 0.25, TAU)
-				pieces.append(_piece_v(RAMPS[1], fc3 + Vector3(cos(diag) * 28.0, bottom_y + 0.5, sin(diag) * 28.0), Vector3(0.0, _yaw_radial(diag + PI), 0.0), Vector3(6.0, 4.8, 6.0)))
+				pieces.append(_piece_v(RAMPS[1], fc3 + Vector3(cos(diag) * 28.0, bottom_y - 0.35, sin(diag) * 28.0), Vector3(0.0, _yaw_radial(diag + PI), 0.0), Vector3(6.0, 4.2, 6.0)))
 				pieces.append(_piece_v(TOWER, fc3 + Vector3(cos(diag) * 56.0, bottom_y - 2.0, sin(diag) * 56.0), Vector3(0.0, _yaw_radial(diag), 0.0), Vector3(2.8, 1.9, 2.8)))
 		_:
 			for i in 6:
 				var a := fposmod(angle + float(i) * (TAU / 6.0), TAU)
 				pieces.append(_piece_v(ROOTS, fc3 + Vector3(cos(a) * 74.0, bottom_y + 16.0, sin(a) * 74.0), Vector3(-0.14, _yaw_radial(a), 0.0), Vector3(3.8, 4.4, 3.6)))
 				if i % 2 == 0:
-					pieces.append(_piece_v(RAMPS[0], fc3 + Vector3(cos(a) * 30.0, bottom_y + 0.8, sin(a) * 30.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(5.8, 4.6, 5.8)))
+					pieces.append(_piece_v(RAMPS[0], fc3 + Vector3(cos(a) * 30.0, bottom_y - 0.35, sin(a) * 30.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(5.8, 4.2, 5.8)))
 				else:
 					pieces.append(_piece_v(CORPSES_STANDING[i % CORPSES_STANDING.size()], fc3 + Vector3(cos(a) * 30.0, bottom_y + 0.1, sin(a) * 30.0), Vector3(0.0, _yaw_radial(a + PI), 0.0), Vector3(1.35, 1.35, 1.35)))
 					pieces.append(_piece_v(SHRUB_MESH, fc3 + Vector3(cos(a + 0.14) * 32.0, bottom_y + 0.05, sin(a + 0.14) * 32.0), Vector3(0.0, a, 0.0), Vector3(1.6, 1.5, 1.6)))
@@ -2267,11 +2267,12 @@ func _bay_cantilever_shelves(pieces: Array, shell: Dictionary, rng: RandomNumber
 	if bay % 3 == 0:
 		_grounded_brazier(pieces, shelf_tip + inward_dir * 8.0 + Vector3(0.0, 0.4, 0.0), _yaw_radial(angle), "cantilever_shelves", 2.2, 20.0)
 
-	# Flank stepping shelf extended with a planked timber catwalk.
+	# Flank stepping shelf extended with a planked timber catwalk & grounded stone connector ramp.
 	var flank_a := fposmod(zone_axis + (0.72 if bay % 2 == 0 else -0.72), TAU)
 	var flank_tip := _wall_point(shell, flank_a, y - 24.0, rng.randf_range(52.0, 76.0))
 	_catwalk_between(pieces, _wall_point(shell, flank_a, y - 24.0, -10.0), flank_tip, 2.35)
-	pieces.append(_piece_v(RAMPS[2], shelf_tip.lerp(flank_tip, 0.5) + Vector3(0.0, -2.0, 0.0), Vector3(0.0, _yaw_radial(flank_a), 0.0), Vector3(6.8, 4.5, 5.2)))
+	_box_between(pieces, shelf_tip + Vector3(0.0, -3.5, 0.0), flank_tip + Vector3(0.0, -3.5, 0.0), 12.0, 5.2)
+	pieces.append(_piece_v(RAMPS[2], shelf_tip.lerp(flank_tip, 0.5) + Vector3(0.0, -2.5, 0.0), Vector3(0.0, _yaw_radial(flank_a), 0.0), Vector3(6.8, 4.5, 5.2)))
 	bonus_spots.append(flank_tip + Vector3(0.0, 0.8, 0.0))
 
 	# Opposite wall: steep plunging ribbed fluted iron express chute!
@@ -3193,7 +3194,8 @@ func _hero_citadel_keep(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 			pieces.append(_piece_v(GHOST_TOWERS[1], rim_lo + Vector3(0.0, -14.0, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(1.15, 1.25, 1.15)))
 		else:
 			pieces.append(_piece_v(PROC_ZIGGURAT, rim_lo + Vector3(0.0, -3.2, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(2.2, 1.5, 2.2)))
-		pieces.append(_piece_v(RAMPS[3], rim_hi.lerp(rim_lo, 0.5) + Vector3(-sin(a) * 14.0, 0.0, cos(a) * 14.0), Vector3(0.0, _yaw_tangent(a), 0.0), Vector3(7.5, 5.5, 6.2)))
+		_box_between(pieces, rim_hi + Vector3(0.0, -3.0, 0.0), rim_lo + Vector3(0.0, -3.0, 0.0), 12.0, 5.5)
+		pieces.append(_piece_v(RAMPS[3], rim_hi.lerp(rim_lo, 0.5) + Vector3(0.0, -2.2, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(7.5, 5.5, 6.2)))
 		bonus_spots.append(rim_lo + Vector3(0.0, 1.0, 0.0))
 	return top_pt + Vector3(0.0, 0.9, 0.0)
 
