@@ -100,6 +100,9 @@ func build(p_layout: Dictionary) -> void:
 
 	_add_environment()
 	_add_closed_collision()
+	var blocks_init = _get_blocks()
+	if blocks_init != null:
+		blocks_init.configure_biome_shell(layout.get("biomes", []), float(layout["top_y"]), float(layout["bottom_y"]))
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
 	for amb in layout.get("ambient_lights", []):

@@ -10,7 +10,40 @@ static var _mesh_cache: Dictionary = {}
 static var _shape_cache: Dictionary = {}
 static var _brazier_bowl_mesh: Mesh = null
 static var _brazier_coal_mesh: Mesh = null
-static var _brazier_iron_mat: StandardMaterial3D = null
+static var _brazier_iron_mat: Material = null
+static var _biome_shell_shader: Shader = null
+static var _biome_shell_textures: Dictionary = {}
+var _biome_shell_mat: ShaderMaterial = null
+
+# Per-biome wall & inner-spike weathering styles:
+# - dark: semitransparent darkness multiplier (always <= 0.90, never over-brightens native Wall_04!)
+# - tint: subtle hue tint echoing the biome's dominant material palette
+# - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (Dungeon_Wall_04)]
+const BIOME_WALL_STYLES := {
+	"sanctum_cloister": {"dark": 0.84, "tint": Color(0.88, 0.88, 0.94), "w": [0.00, 0.00, 0.00, 0.56]},
+	"outer_abyss": {"dark": 0.56, "tint": Color(0.88, 0.78, 0.78), "w": [0.60, 0.00, 0.00, 0.00]},
+	"central_monolith": {"dark": 0.54, "tint": Color(0.82, 0.76, 0.94), "w": [0.58, 0.00, 0.00, 0.14]},
+	"shattered_collapse": {"dark": 0.62, "tint": Color(0.90, 0.82, 0.78), "w": [0.58, 0.08, 0.00, 0.00]},
+	"root_labyrinth": {"dark": 0.58, "tint": Color(0.76, 0.90, 0.74), "w": [0.00, 0.00, 0.72, 0.00]},
+	"spire_chasm": {"dark": 0.56, "tint": Color(0.90, 0.76, 0.78), "w": [0.62, 0.00, 0.00, 0.00]},
+	"void_chasm": {"dark": 0.46, "tint": Color(0.76, 0.78, 0.94), "w": [0.66, 0.00, 0.00, 0.00]},
+	"cantilever_shelves": {"dark": 0.72, "tint": Color(0.92, 0.86, 0.82), "w": [0.22, 0.36, 0.00, 0.00]},
+	"split_canyon": {"dark": 0.66, "tint": Color(0.90, 0.80, 0.86), "w": [0.18, 0.00, 0.00, 0.48]},
+	"sunken_warren": {"dark": 0.58, "tint": Color(0.88, 0.78, 0.80), "w": [0.08, 0.00, 0.00, 0.66]},
+	"balcony_chasm": {"dark": 0.70, "tint": Color(0.90, 0.82, 0.84), "w": [0.00, 0.00, 0.00, 0.50]},
+	"bar_spike_abyss": {"dark": 0.48, "tint": Color(0.88, 0.72, 0.74), "w": [0.70, 0.00, 0.00, 0.00]},
+	"ash_dunes": {"dark": 0.82, "tint": Color(0.96, 0.88, 0.78), "w": [0.00, 0.64, 0.00, 0.00]},
+	"buried_sand_shrine": {"dark": 0.74, "tint": Color(0.94, 0.84, 0.76), "w": [0.00, 0.70, 0.00, 0.10]},
+	"twin_rim_canyon": {"dark": 0.66, "tint": Color(0.80, 0.90, 0.80), "w": [0.12, 0.00, 0.58, 0.00]},
+	"spindle_catwalks": {"dark": 0.62, "tint": Color(0.80, 0.84, 0.94), "w": [0.28, 0.00, 0.00, 0.40]},
+	"obelisk_cloister_ring": {"dark": 0.68, "tint": Color(0.84, 0.80, 0.94), "w": [0.00, 0.00, 0.00, 0.62]},
+	"glacier_slide": {"dark": 0.60, "tint": Color(0.76, 0.84, 0.96), "w": [0.54, 0.00, 0.00, 0.12]},
+	"corkscrew_descent": {"dark": 0.62, "tint": Color(0.88, 0.78, 0.88), "w": [0.16, 0.00, 0.00, 0.52]},
+	"overhang_traverse": {"dark": 0.56, "tint": Color(0.78, 0.84, 0.95), "w": [0.58, 0.00, 0.00, 0.12]},
+	"hallway_chimney": {"dark": 0.56, "tint": Color(0.82, 0.84, 0.92), "w": [0.00, 0.00, 0.00, 0.68]},
+	"stairwell_gauntlet": {"dark": 0.62, "tint": Color(0.86, 0.82, 0.90), "w": [0.00, 0.00, 0.00, 0.64]},
+	"chute_funnel": {"dark": 0.50, "tint": Color(0.86, 0.76, 0.78), "w": [0.66, 0.00, 0.00, 0.00]},
+}
 
 # Exact canonical campaign material resources directly from idols_of_ash.pck:
 # - Wall_04.tres: metallic=0.50, detail_enabled=true (MUL Shell_Colorized @ uv2=0.02), world triplanar @ 0.07
@@ -48,9 +81,166 @@ const CORE_SPIKE_VM := [1.04, 0.94, 1.07, 0.96, 1.03, 0.93, 1.06, 0.95, 1.02, 0.
 const CORE_SPIKE_TOP_SHOULDER := 0.18
 const CORE_SPIKE_BOT_SHOULDER := -0.22
 
-func get_material(mat_id: String) -> StandardMaterial3D:
+func configure_biome_shell(biome_zones: Array, top_y: float, bottom_y: float) -> ShaderMaterial:
+	# Builds one smooth world-Y biome-blended ShaderMaterial shared by ALL outer cavern wall slabs
+	# AND inner center spikes, masking native campaign secondary textures + organic darkness veils
+	# seamlessly across biome boundaries with zero horizontal seams!
+	var lut_w := 256
+	var span := maxf(1.0, top_y - bottom_y)
+	var default_style := {"dark": 0.78, "tint": Color(0.90, 0.90, 0.92), "w": [0.0, 0.0, 0.0, 0.0]}
+
+	var raw_row0: Array[Color] = []
+	var raw_row1: Array[Color] = []
+	raw_row0.resize(lut_w)
+	raw_row1.resize(lut_w)
+
+	for i in lut_w:
+		var u := float(i) / float(lut_w - 1)
+		var world_y := top_y - u * span
+		var depth := maxf(0.0, -world_y)
+		var st: Dictionary = default_style
+		for bz in biome_zones:
+			var d0 := float(bz.get("start_depth", 0.0))
+			var d1 := float(bz.get("end_depth", 0.0))
+			if depth >= d0 and depth < d1:
+				st = BIOME_WALL_STYLES.get(String(bz.get("biome", "")), default_style)
+				break
+			elif depth >= d1:
+				st = BIOME_WALL_STYLES.get(String(bz.get("biome", "")), default_style)
+		var tint: Color = st["tint"]
+		var dark_m: float = clampf(float(st["dark"]), 0.42, 0.94)
+		var w: Array = st["w"]
+		raw_row0[i] = Color(tint.r, tint.g, tint.b, dark_m)
+		raw_row1[i] = Color(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
+
+	# Smooth ~55m cross-fade across biome transitions so outer walls & multi-biome spikes morph organically!
+	var blur_rad := clampi(int(round((55.0 / span) * float(lut_w) * 0.5)), 2, 12)
+	var img := Image.create(lut_w, 2, false, Image.FORMAT_RGBAF)
+	for i in lut_w:
+		var acc0 := Color(0.0, 0.0, 0.0, 0.0)
+		var acc1 := Color(0.0, 0.0, 0.0, 0.0)
+		var w_sum := 0.0
+		for k in range(-blur_rad, blur_rad + 1):
+			var idx := clampi(i + k, 0, lut_w - 1)
+			var kw := 1.0 - (absf(float(k)) / float(blur_rad + 1))
+			acc0 += raw_row0[idx] * kw
+			acc1 += raw_row1[idx] * kw
+			w_sum += kw
+		img.set_pixel(i, 0, acc0 / maxf(0.0001, w_sum))
+		img.set_pixel(i, 1, acc1 / maxf(0.0001, w_sum))
+	var lut_tex := ImageTexture.create_from_image(img)
+
+	_ensure_biome_shell_resources()
+	var smat := ShaderMaterial.new()
+	smat.shader = _biome_shell_shader
+	smat.set_shader_parameter("biome_lut", lut_tex)
+	smat.set_shader_parameter("top_y", top_y)
+	smat.set_shader_parameter("inv_span", 1.0 / span)
+	for key in _biome_shell_textures.keys():
+		if _biome_shell_textures[key] != null:
+			smat.set_shader_parameter(key, _biome_shell_textures[key])
+	_biome_shell_mat = smat
+	return smat
+
+func _ensure_biome_shell_resources() -> void:
+	if _biome_shell_textures.is_empty():
+		var tex_paths := {
+			"tex_base": "res://Art/Textures/Wall_04.png",
+			"tex_detail": "res://Art/Textures/Shell_Colorized.png",
+			"tex_dark_rock": "res://Art/Textures/Wall_05.png",
+			"tex_sand": "res://Art/Textures/Sand_Colorized.png",
+			"tex_moss": "res://Art/Textures/Rock_Mossy_01.png",
+			"tex_dungeon": "res://Art/Textures/Dungeon_Wall_04.png",
+		}
+		for k in tex_paths.keys():
+			var p: String = tex_paths[k]
+			_biome_shell_textures[k] = load(p) if ResourceLoader.exists(p) else null
+	if _biome_shell_shader == null:
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_disabled;
+
+uniform sampler2D tex_base : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_detail : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_dark_rock : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_sand : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_moss : source_color, filter_nearest, repeat_enable;
+uniform sampler2D tex_dungeon : source_color, filter_nearest, repeat_enable;
+uniform sampler2D biome_lut : filter_linear, repeat_disable;
+uniform float top_y = 64.0;
+uniform float inv_span = 0.0004;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_nrm;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_nrm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+vec3 triplanar_rgb(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy).rgb * w.x
+		 + texture(t, p.xz).rgb * w.y
+		 + texture(t, p.xy).rgb * w.z;
+}
+
+void fragment() {
+	vec3 w = pow(abs(normalize(v_world_nrm)), vec3(4.0));
+	w /= max(dot(w, vec3(1.0)), 0.0001);
+
+	vec3 p_main = v_world_pos * 0.07;
+	vec3 p_det = v_world_pos * 0.02;
+	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
+	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
+	vec3 wall_col = base_c * det_c * 0.8005;
+
+	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
+	vec4 row0 = texture(biome_lut, vec2(u, 0.25));
+	vec4 row1 = texture(biome_lut, vec2(u, 0.75));
+	vec3 biome_tint = row0.rgb;
+	float dark_mul = clamp(row0.a, 0.40, 0.96);
+
+	// Low-frequency organic strata mask so biome secondary textures & darkness weather naturally across rock faces.
+	float strata = triplanar_rgb(tex_detail, v_world_pos * 0.013 + vec3(0.37, 0.19, 0.61), w).r;
+	float patch_mask = smoothstep(0.16, 0.84, strata);
+	float layer_mask = mix(0.42, 1.0, patch_mask);
+
+	float w_sum = row1.r + row1.g + row1.b + row1.a;
+	if (w_sum > 0.005) {
+		vec3 sec_acc = vec3(0.0);
+		if (row1.r > 0.005) {
+			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.569 * row1.r;
+		}
+		if (row1.g > 0.005) {
+			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 0.82 * row1.g;
+		}
+		if (row1.b > 0.005) {
+			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.76 * row1.b;
+		}
+		if (row1.a > 0.005) {
+			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 0.74 * row1.a;
+		}
+		vec3 sec_col = (sec_acc / w_sum) * mix(vec3(1.0), det_c, 0.65);
+		float blend_f = clamp(w_sum, 0.0, 0.78) * layer_mask;
+		wall_col = mix(wall_col, sec_col, blend_f);
+	}
+
+	// Semitransparent darkness & biome-hue veil (modulated subtly by strata, strictly <= 0.98 never over-brightening!).
+	float organic_dark = clamp(dark_mul * mix(0.88, 1.04, patch_mask), 0.36, 0.98);
+	ALBEDO = wall_col * biome_tint * organic_dark;
+	ROUGHNESS = 1.0;
+	METALLIC = mix(0.50, 0.22, clamp(row1.g + row1.b, 0.0, 1.0));
+	SPECULAR = 0.0;
+}
+"""
+		_biome_shell_shader = sh
+
+func get_material(mat_id: String) -> Material:
 	if mat_id == "":
 		return null
+	if mat_id == "biome_shell" and _biome_shell_mat != null:
+		return _biome_shell_mat
 	if not NATIVE_MAT_SPECS.has(mat_id):
 		mat_id = "wall_04"
 	if _mat_cache.has(mat_id):
@@ -90,7 +280,7 @@ func apply_material_override(node: Node, mat_id: String) -> void:
 		return
 	_apply_mat_recursive(node, mat)
 
-func _apply_mat_recursive(node: Node, mat: StandardMaterial3D) -> void:
+func _apply_mat_recursive(node: Node, mat: Material) -> void:
 	if node is MeshInstance3D:
 		node.material_override = mat
 	for child in node.get_children():

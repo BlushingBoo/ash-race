@@ -1289,7 +1289,7 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 			var basis := Basis(x_axis, y_axis, z_axis).orthonormalized()
 			var origin := mid_all + z_axis * (thickness * 0.5) - y_axis * (height_len * 0.5 + pad_bot)
 			var xform := Transform3D(basis * Basis.from_scale(Vector3(width, (height_len + pad_top + pad_bot) * 0.5, thickness)), origin)
-			pieces.append(_xpiece(TALL_CUBE, xform))
+			pieces.append(_xpiece(TALL_CUBE, xform, "biome_shell"))
 
 	var top_y: float = shell["top_y"]
 	var bottom_y: float = shell["bottom_y"]
@@ -1307,9 +1307,9 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 		var core_rz: float = float(core.get("radius_z", core["radius"]))
 		var cc: Vector2 = core.get("center", Vector2.ZERO)
 		var yaw: float = float(core["yaw"])
-		pieces.append(_piece_v(PROC_CORE_TOP, Vector3(cc.x, sh_hi, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, top_cone_h, core_rz), "wall_04"))
-		pieces.append(_piece_v(PROC_CORE_SHAFT, Vector3(cc.x, shaft_mid, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, shaft_h, core_rz), "wall_04"))
-		pieces.append(_piece_v(PROC_CORE_BOT, Vector3(cc.x, sh_lo, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, bot_cone_h, core_rz), "wall_04"))
+		pieces.append(_piece_v(PROC_CORE_TOP, Vector3(cc.x, sh_hi, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, top_cone_h, core_rz), "biome_shell"))
+		pieces.append(_piece_v(PROC_CORE_SHAFT, Vector3(cc.x, shaft_mid, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, shaft_h, core_rz), "biome_shell"))
+		pieces.append(_piece_v(PROC_CORE_BOT, Vector3(cc.x, sh_lo, cc.y), Vector3(0.0, yaw, 0.0), Vector3(core_rx, bot_cone_h, core_rz), "biome_shell"))
 
 		var brace_count := maxi(2, int(round(shaft_h / 320.0)) + 1)
 		for b_i in brace_count:
@@ -1323,7 +1323,7 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 				_box_between(pieces, c_in, w_in, 12.0, 8.5)
 
 	var c_top := _shell_center(shell, top_y)
-	pieces.append(_piece_v(TALL_CUBE, Vector3(c_top.x, top_y, c_top.y), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3)))
+	pieces.append(_piece_v(TALL_CUBE, Vector3(c_top.x, top_y, c_top.y), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3), "biome_shell"))
 	for roof_i in 2:
 		var roof_r := base_r * (0.28 + 0.36 * float(roof_i))
 		var roof_count := 6 + roof_i * 4
@@ -1333,7 +1333,7 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 			pieces.append(_piece_v(ROCKS[1], Vector3(c_top.x + cos(ra) * roof_r, top_y - 2.0 + roof_y_sep, c_top.y + sin(ra) * roof_r), Vector3(PI, -ra, 0.0), Vector3(3.4, 2.0, 3.4)))
 
 	var c_bot := _shell_center(shell, bottom_y)
-	pieces.append(_piece_v(TALL_CUBE, Vector3(c_bot.x, bottom_y - 16.0, c_bot.y), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3)))
+	pieces.append(_piece_v(TALL_CUBE, Vector3(c_bot.x, bottom_y - 16.0, c_bot.y), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3), "biome_shell"))
 	# Keep perimeter rubble hugging the outer cavern wall so the central finish arena stays wide open and readable.
 	var rim_r := base_r * 0.84
 	for s in 8:
@@ -3988,8 +3988,10 @@ func _angle_diff(from_a: float, to_a: float) -> float:
 
 func _resolve_mat(path: String, mat_override: String = "") -> String:
 	# Keep all standard native campaign meshes 100% untouched (original Wall_04 / Wall_05 / Rock / Roots / etc.).
-	# Only procedural blocks (via race_blocks._default_mat_for) and ghost/placeholder-grid native meshes
-	# receive canonical native Wall_04 / Wall_05 stone so every surface has authentic native pixel noise.
+	# Only outer cavern shell / center spike ("biome_shell"), procedural blocks, and ghost/placeholder-grid
+	# native meshes receive material overrides.
+	if mat_override == "biome_shell":
+		return "biome_shell"
 	if path.begins_with("proc:"):
 		if mat_override in ["wall_04", "wall_05", "wall_05_dark", "roots_wood"]:
 			return mat_override
