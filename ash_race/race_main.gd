@@ -296,6 +296,16 @@ func _ensure_menu_button() -> void:
 			target_idx = settings.get_index()
 		if target_idx >= 0 and menu_button.get_index() != target_idx:
 			list.move_child(menu_button, mini(target_idx, list.get_child_count() - 1))
+		if list is Control:
+			if not list.has_meta("_ash_race_orig_offset_top"):
+				list.set_meta("_ash_race_orig_offset_top", list.offset_top)
+				list.set_meta("_ash_race_orig_offset_bottom", list.offset_bottom)
+			var orig_top: float = float(list.get_meta("_ash_race_orig_offset_top"))
+			var orig_bot: float = float(list.get_meta("_ash_race_orig_offset_bottom"))
+			list.offset_top = orig_top + 26.0
+			list.offset_bottom = orig_bot + 26.0
+			if list is VBoxContainer:
+				list.add_theme_constant_override("separation", 2)
 		if sandbox is Control and settings is Control:
 			sandbox.focus_neighbor_bottom = sandbox.get_path_to(menu_button)
 			menu_button.focus_neighbor_top = menu_button.get_path_to(sandbox)
