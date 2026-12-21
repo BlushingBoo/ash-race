@@ -27,8 +27,41 @@ var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _packed_cache: Dictionary = {}
+var _blocks = null
 var _world_env: WorldEnvironment = null
 var _base_fog_density := 0.0017
+
+const NO_MAT_OVERRIDE_TOKENS := [
+	"sand_shelf",
+	"Ancient_Kiln",
+	"Broken_Kiln",
+	"Pyrelight",
+	"Plant_",
+	"Shrub_",
+	"Corpse_",
+	"Roots.glb",
+	"Tent.glb",
+	"WaterWheel.glb",
+	"Treasure_Pickup",
+]
+
+const NO_AUTO_COLLISION_TOKENS := [
+	"Shrub_",
+	"Plant_",
+	"Corpse_",
+	"Pyrelight",
+	"Treasure_Pickup",
+]
+
+func _get_blocks():
+	if _blocks == null:
+		var base_dir := String(get_script().resource_path).get_base_dir()
+		var script_path := base_dir.path_join("race_blocks.gd")
+		if not ResourceLoader.exists(script_path):
+			script_path = "user://ash_race/race_blocks.gd"
+		if ResourceLoader.exists(script_path):
+			_blocks = load(script_path).new()
+	return _blocks
 
 func build(p_layout: Dictionary) -> void:
 	layout = p_layout
@@ -310,14 +343,31 @@ func _load_packed(path: String) -> PackedScene:
 
 func _spawn_piece(piece: Dictionary) -> void:
 	var path := String(piece["path"])
-	if piece.has("transform"):
-		_spawn_transform(path, piece["transform"])
-		return
-	var s = piece["scale"]
-	var scale_vec: Vector3 = s if s is Vector3 else Vector3.ONE * float(s)
-	var node := _spawn_scene(path, piece["position"], piece["rotation"], scale_vec)
-	if node != null and (path.find("Shrub_01") != -1 or path.find("Corpse_") != -1):
-		_ground_props.append(node)
+	var mat_id := String(piece.get("mat", ""))
+	var node: Node3D = null
+	if path.begins_with("proc:"):
+		var blocks = _get_blocks()
+		if blocks == null:
+			return
+		var btype := path.substr(5)
+		if piece.has("transform"):
+			node = blocks.spawn_procedural_transform(btype, piece["transform"], mat_id, self)
+		else:
+			var sp = piece["scale"]
+			var svec: Vector3 = sp if sp is Vector3 else Vector3.ONE * float(sp)
+			node = blocks.spawn_procedural(btype, piece["position"], piece["rotation"], svec, mat_id, self)
+	elif piece.has("transform"):
+		node = _spawn_transform(path, piece["transform"], mat_id)
+	else:
+		var s = piece["scale"]
+		var scale_vec: Vector3 = s if s is Vector3 else Vector3.ONE * float(s)
+		node = _spawn_scene(path, piece["position"], piece["rotation"], scale_vec, self, mat_id)
+		if node != null and (path.find("Shrub_01") != -1 or path.find("Corpse_") != -1):
+			_ground_props.append(node)
+	if node != null and piece.has("light") and piece["light"] is Dictionary:
+		var blocks_l = _get_blocks()
+		if blocks_l != null:
+			blocks_l.attach_accent_light(node, piece["light"])
 
 func _ground_surface_props() -> void:
 	var space := get_world_3d().direct_space_state
@@ -475,16 +525,52 @@ func _should_prune_pickup(space: PhysicsDirectSpaceState3D, pickup: Node3D, pos:
 		open_dirs += 1
 	return open_dirs < 3
 
-func _spawn_transform(path: String, xform: Transform3D) -> void:
+func _should_override_material(path: String) -> bool:
+	for tok in NO_MAT_OVERRIDE_TOKENS:
+		if path.find(tok) != -1:
+			return false
+	return true
+
+func _should_auto_collide(path: String) -> bool:
+	for tok in NO_AUTO_COLLISION_TOKENS:
+		if path.find(tok) != -1:
+			return false
+	return true
+
+func _has_collision_body(node: Node) -> bool:
+	if node is CollisionObject3D:
+		return true
+	for child in node.get_children():
+		if _has_collision_body(child):
+			return true
+	return false
+
+func _ensure_trimesh_collision(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		node.create_trimesh_collision()
+	for child in node.get_children():
+		_ensure_trimesh_collision(child)
+
+func _finalize_native_piece(node: Node3D, path: String, mat_id: String) -> void:
+	if _should_auto_collide(path) and not _has_collision_body(node):
+		_ensure_trimesh_collision(node)
+	_set_piece_collision(node)
+	if mat_id != "" and _should_override_material(path):
+		var blocks = _get_blocks()
+		if blocks != null:
+			blocks.apply_material_override(node, mat_id)
+
+func _spawn_transform(path: String, xform: Transform3D, mat_id: String = "") -> Node3D:
 	var packed := _load_packed(path)
 	if packed == null:
-		return
+		return null
 	var node: Node3D = packed.instantiate()
 	add_child(node)
 	node.transform = xform
-	_set_piece_collision(node)
+	_finalize_native_piece(node, path, mat_id)
+	return node
 
-func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: Node = self) -> Node3D:
+func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: Node = self, mat_id: String = "") -> Node3D:
 	var packed := _load_packed(path)
 	if packed == null:
 		return null
@@ -493,7 +579,7 @@ func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: N
 	node.position = pos
 	node.rotation = rot
 	node.scale = scale_val if scale_val is Vector3 else Vector3.ONE * float(scale_val)
-	_set_piece_collision(node)
+	_finalize_native_piece(node, path, mat_id)
 	return node
 
 func _set_piece_collision(node: Node) -> void:
