@@ -38,6 +38,9 @@ const ALL_BLOCK_TYPES := [
 	"spiral_stair_tier",
 	"brazier_pillar",
 	"core_spike",
+	"core_cone_top",
+	"core_shaft",
+	"core_cone_bot",
 ]
 
 # Shared 10-sided faceted vertex radii for proc:core_spike so race_gen.gd computes exact inner-wall attachment points.
@@ -259,6 +262,12 @@ func get_block_mesh(block_type: String) -> ArrayMesh:
 			mesh = _make_brazier_pillar()
 		"core_spike":
 			mesh = _make_core_spike()
+		"core_cone_top":
+			mesh = _make_core_cone(true)
+		"core_shaft":
+			mesh = _make_core_shaft()
+		"core_cone_bot":
+			mesh = _make_core_cone(false)
 		_:
 			return null
 	_mesh_cache[block_type] = mesh
@@ -702,4 +711,53 @@ func _make_core_spike() -> ArrayMesh:
 		_tri(st, top_apex, p0_hi, p1_hi, mid_dir + Vector3(0.0, 0.35, 0.0))
 		_quad(st, p0_hi, p0_lo, p1_lo, p1_hi, mid_dir)
 		_tri(st, bot_apex, p1_lo, p0_lo, mid_dir + Vector3(0.0, -0.35, 0.0))
+	return _commit_mesh(st)
+
+func _make_core_cone(is_top: bool) -> ArrayMesh:
+	# Modular watertight 10-sided spire cone for continuous multi-biome center spikes:
+	# - is_top=true:  y in [0.0, +1.0], radius 1.0 -> 0.0 at +1.0 (steep unclimbable upper spire).
+	# - is_top=false: y in [-1.0, 0.0], radius 1.0 -> 0.0 at -1.0 (overhanging stalactite point).
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := CORE_SPIKE_VM.size()
+	var apex := Vector3(0.0, 1.0 if is_top else -1.0, 0.0)
+	var base_c := Vector3.ZERO
+	for s in sides:
+		var next_s := (s + 1) % sides
+		var a0 := TAU * float(s) / float(sides)
+		var a1 := TAU * float(s + 1) / float(sides)
+		var r0: float = float(CORE_SPIKE_VM[s])
+		var r1: float = float(CORE_SPIKE_VM[next_s])
+		var p0 := Vector3(cos(a0) * r0, 0.0, sin(a0) * r0)
+		var p1 := Vector3(cos(a1) * r1, 0.0, sin(a1) * r1)
+		var mid_dir := Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5)).normalized()
+		if is_top:
+			_tri(st, apex, p0, p1, mid_dir + Vector3(0.0, 0.35, 0.0))
+			_tri(st, base_c, p1, p0, Vector3.DOWN)
+		else:
+			_tri(st, apex, p1, p0, mid_dir + Vector3(0.0, -0.35, 0.0))
+			_tri(st, base_c, p0, p1, Vector3.UP)
+	return _commit_mesh(st)
+
+func _make_core_shaft() -> ArrayMesh:
+	# Modular watertight 10-sided sheer inner cliff column (y in [-0.5, +0.5]) for multi-biome ring stretches.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := CORE_SPIKE_VM.size()
+	var top_c := Vector3(0.0, 0.5, 0.0)
+	var bot_c := Vector3(0.0, -0.5, 0.0)
+	for s in sides:
+		var next_s := (s + 1) % sides
+		var a0 := TAU * float(s) / float(sides)
+		var a1 := TAU * float(s + 1) / float(sides)
+		var r0: float = float(CORE_SPIKE_VM[s])
+		var r1: float = float(CORE_SPIKE_VM[next_s])
+		var p0_hi := Vector3(cos(a0) * r0, 0.5, sin(a0) * r0)
+		var p1_hi := Vector3(cos(a1) * r1, 0.5, sin(a1) * r1)
+		var p0_lo := Vector3(cos(a0) * r0, -0.5, sin(a0) * r0)
+		var p1_lo := Vector3(cos(a1) * r1, -0.5, sin(a1) * r1)
+		var mid_dir := Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5)).normalized()
+		_quad(st, p0_hi, p0_lo, p1_lo, p1_hi, mid_dir)
+		_tri(st, top_c, p0_hi, p1_hi, Vector3.UP)
+		_tri(st, bot_c, p1_lo, p0_lo, Vector3.DOWN)
 	return _commit_mesh(st)
