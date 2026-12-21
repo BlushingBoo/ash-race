@@ -2195,6 +2195,9 @@ func _respawn() -> void:
 		return
 	respawning = true
 	climber.velocity = Vector3.ZERO
+	var pending_dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
+	if world.has_method("begin_respawn_centipede_grace"):
+		world.begin_respawn_centipede_grace(pending_dest, 11.6, false)
 	if climber.hud:
 		climber.hud.set_to_black()
 	await get_tree().create_timer(1.6).timeout
@@ -2209,6 +2212,8 @@ func _respawn() -> void:
 	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
 	if world.has_method("safe_stand_position"):
 		dest = world.safe_stand_position(dest, climber)
+	if world.has_method("begin_respawn_centipede_grace"):
+		world.begin_respawn_centipede_grace(dest, 10.0, true)
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)

@@ -10,6 +10,107 @@ const ALTAR_SCENE := "res://Art/Stone_03.glb"
 const DECK_SCENE := "res://Art/BlockoutMeshes/Structure_03_L.glb"
 const CHECKPOINT_DWELL_SECONDS := 0.5
 const OPENING_LIGHT_FADE_SECONDS := 60.0
+const RESPAWN_CENTIPEDE_GRACE_SECONDS := 10.0
+const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 140.0
+const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 18.0
+const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 8.5
+
+class _CentipedeGraceRetreatState extends centipede_state_follow_path:
+	var world_ref: WeakRef
+	var checkpoint_pos: Vector3 = Vector3.ZERO
+	var grace_remaining: float = 10.0
+	var retreat_target: Vector3 = Vector3.ZERO
+	var _path_requested: bool = false
+	var _repath_timer: float = 0.0
+
+	func _init(p_world: Node, p_checkpoint: Vector3, p_target: Vector3, p_duration: float) -> void:
+		world_ref = weakref(p_world)
+		checkpoint_pos = p_checkpoint
+		retreat_target = p_target
+		grace_remaining = maxf(0.1, p_duration)
+
+	func enter() -> void:
+		super()
+		_path.clear()
+		_next_node = null
+		_end_of_path_reached = false
+		_path_requested = false
+		_repath_timer = 0.0
+		_request_retreat_path()
+
+	func _request_retreat_path() -> void:
+		if _path_requested:
+			return
+		_path_requested = true
+		_start_path_async()
+
+	func _start_path_async() -> void:
+		if not is_instance_valid(_centipede) or not _centipede.is_inside_tree():
+			_path_requested = false
+			return
+		await _centipede.get_tree().physics_frame
+		while is_instance_valid(_centipede) and _centipede._current_state == self and _centipede.is_inside_tree():
+			if not _centipede._pathfinder.path_finding_in_progress:
+				_centipede._pathfinder.find_new_path_to_position(retreat_target, self)
+				break
+			await _centipede.get_tree().physics_frame
+		_path_requested = false
+
+	func physics_tick(delta: float) -> void:
+		grace_remaining -= delta
+		if grace_remaining <= 0.0:
+			if is_instance_valid(_centipede):
+				var hunt_script = load("res://scripts/centipede_states/centipede_state_hunting.gd")
+				if hunt_script != null:
+					_centipede.set_state(hunt_script.new())
+			return
+
+		super(delta)
+
+		if not is_instance_valid(_centipede):
+			return
+
+		if _next_node == null:
+			var pf_busy: bool = _centipede._pathfinder != null and bool(_centipede._pathfinder.path_finding_in_progress)
+			var too_close: bool = _centipede.global_position.distance_to(checkpoint_pos) < 16.0
+			if not pf_busy or too_close:
+				var away: Vector3 = retreat_target - _centipede.global_position
+				if away.length_squared() < 4.0:
+					away = (_centipede.global_position - checkpoint_pos) + Vector3.UP * 20.0
+				if away.length_squared() > 0.01:
+					var dir := away.normalized()
+					var step := minf(get_path_follow_speed() * delta, away.length())
+					var world3d := _centipede.get_world_3d()
+					var space: PhysicsDirectSpaceState3D = world3d.direct_space_state if world3d != null else null
+					if space != null:
+						var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+							_centipede.global_position,
+							_centipede.global_position + dir * (step + 2.0),
+							1
+						))
+						if not hit.is_empty():
+							var n := Vector3(hit["normal"])
+							var slide := (dir - n * dir.dot(n) + Vector3.UP * 0.35)
+							dir = slide.normalized() if slide.length_squared() > 0.01 else Vector3.UP
+					_centipede.global_position += dir * step
+			_repath_timer += delta
+			if _repath_timer >= 1.5 and not _path_requested:
+				_repath_timer = 0.0
+				reached_end_of_path()
+		else:
+			_repath_timer = 0.0
+
+	func reached_end_of_path() -> void:
+		super()
+		if grace_remaining <= 0.5 or not is_instance_valid(_centipede):
+			return
+		var w = world_ref.get_ref() if world_ref != null else null
+		if w != null and w.has_method("pick_centipede_grace_target"):
+			retreat_target = w.pick_centipede_grace_target(checkpoint_pos, _centipede.global_position)
+		_request_retreat_path()
+
+	func get_path_follow_speed() -> float:
+		return 16.0
 
 var layout: Dictionary = {}
 var checkpoints: Array[Vector3] = []
@@ -27,6 +128,7 @@ var deepest_checkpoint_depth: float = 0.0
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
+var _centipede_grace: Dictionary = {}
 var _packed_cache: Dictionary = {}
 var _blocks = null
 var _world_env: WorldEnvironment = null
@@ -78,6 +180,7 @@ func build(p_layout: Dictionary) -> void:
 	_ground_braziers.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
+	_centipede_grace.clear()
 	checkpoint_reached_index = -1
 	deepest_checkpoint_depth = 0.0
 
@@ -244,9 +347,21 @@ func _maintain_centipedes(delta: float) -> void:
 			_teleport_centipede(centipede, home)
 			continue
 
+		var cid := centipede.get_instance_id()
+		if _centipede_grace.has(cid):
+			var grace: Dictionary = _centipede_grace[cid]
+			var rem_sec := float(int(grace["until_ms"]) - Time.get_ticks_msec()) * 0.001
+			if rem_sec <= 0.0:
+				_centipede_grace.erase(cid)
+			else:
+				if not (centipede.get("_current_state") is _CentipedeGraceRetreatState):
+					var cp: Vector3 = grace["checkpoint"]
+					var tgt: Vector3 = grace["target"]
+					centipede.set_state(_CentipedeGraceRetreatState.new(self, cp, tgt, rem_sec))
+				continue
+
 		# Gentle stuck-recovery: ONLY trigger when genuinely stuck for >22s or repeated pathing misses,
 		# and NEVER rubberband while right next to the player (<28m).
-		var cid := centipede.get_instance_id()
 		var mon: Dictionary = _centipede_monitors.get(cid, {"last_pos": pos, "stuck_time": 0.0, "cooldown": 0.0})
 		mon["cooldown"] = maxf(0.0, float(mon["cooldown"]) - delta)
 		if pos.distance_to(mon["last_pos"]) > 1.4:
@@ -296,6 +411,170 @@ func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
 		centipede.try_to_teleport_to_location(dest)
 	else:
 		centipede.global_position = dest
+
+func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RESPAWN_CENTIPEDE_GRACE_SECONDS, enforce_clearance: bool = false) -> int:
+	var grace_sec := maxf(0.1, duration)
+	var world3d := get_world_3d()
+	var space: PhysicsDirectSpaceState3D = world3d.direct_space_state if world3d != null else null
+	var delegated := 0
+	var until_ms := Time.get_ticks_msec() + int(round(grace_sec * 1000.0))
+
+	for centipede in _centipedes:
+		if centipede == null or not is_instance_valid(centipede):
+			continue
+		var cid := centipede.get_instance_id()
+		var head_dist := centipede.global_position.distance_to(checkpoint_pos)
+		var body_dist := _centipede_min_body_dist(centipede, checkpoint_pos)
+		var already_in_grace := _centipede_grace.has(cid) or (centipede.get("_current_state") is _CentipedeGraceRetreatState)
+
+		if not already_in_grace and head_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS and body_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS:
+			continue
+
+		var retreat_target := pick_centipede_grace_target(checkpoint_pos, centipede.global_position)
+		if enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE):
+			var clear_spot := _pick_centipede_clearance_spot(space, checkpoint_pos, retreat_target)
+			_relocate_centipede_cleanly(centipede, clear_spot)
+			retreat_target = pick_centipede_grace_target(checkpoint_pos, clear_spot)
+
+		var pf := centipede.get_node_or_null("Pathfinder")
+		if pf and pf.get("pathing_misses_in_a_row") != null:
+			pf.pathing_misses_in_a_row = 0
+
+		var existing_state = centipede.get("_current_state")
+		if already_in_grace and existing_state is _CentipedeGraceRetreatState and not (enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE)):
+			existing_state.checkpoint_pos = checkpoint_pos
+			existing_state.grace_remaining = maxf(float(existing_state.grace_remaining), grace_sec)
+			retreat_target = existing_state.retreat_target
+		else:
+			centipede.set_state(_CentipedeGraceRetreatState.new(self, checkpoint_pos, retreat_target, grace_sec))
+
+		_centipede_grace[cid] = {
+			"until_ms": until_ms,
+			"checkpoint": checkpoint_pos,
+			"target": retreat_target,
+		}
+		_centipede_monitors[cid] = {
+			"last_pos": centipede.global_position,
+			"stuck_time": 0.0,
+			"cooldown": grace_sec + 4.0,
+		}
+		delegated += 1
+
+	return delegated
+
+func _centipede_min_body_dist(centipede: Node3D, point: Vector3) -> float:
+	var best := INF
+	var sections = centipede.get("_body_sections")
+	if sections is Array:
+		for sec in sections:
+			if sec != null and sec.root != null and is_instance_valid(sec.root):
+				best = minf(best, sec.root.global_position.distance_to(point))
+	return best
+
+func _relocate_centipede_cleanly(centipede: Node3D, dest: Vector3) -> void:
+	centipede.global_position = dest
+	var hist = centipede.get("_previous_head_transforms_over_distance")
+	if hist is Array:
+		hist.clear()
+	var sections = centipede.get("_body_sections")
+	if sections is Array:
+		for sec in sections:
+			if sec != null and sec.root != null and is_instance_valid(sec.root):
+				sec.root.global_position = dest
+
+func _local_center_near(pos: Vector3) -> Vector2:
+	var best_center := Vector2.ZERO
+	var best_dy := INF
+	for entry in _checkpoint_entries:
+		var stand: Vector3 = entry.get("stand", Vector3.ZERO)
+		var dy := absf(stand.y - pos.y)
+		if dy < best_dy:
+			best_dy = dy
+			best_center = entry.get("center", Vector2.ZERO)
+	return best_center
+
+func pick_centipede_grace_target(checkpoint_pos: Vector3, centipede_pos: Vector3) -> Vector3:
+	var world3d := get_world_3d()
+	var space: PhysicsDirectSpaceState3D = world3d.direct_space_state if world3d != null else null
+	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
+	var bound_radius: float = float(layout.get("max_radius", float(layout.get("shaft_radius", 120.0)) + 12.0))
+	var bottom_y: float = float(layout.get("bottom_y", -3000.0))
+	var max_safe_y := -48.0
+	var center_xz := _local_center_near(checkpoint_pos)
+
+	if checkpoint_pos.y > -55.0:
+		# Respawning on/near the top overlook: pick a random upper-shaft wall spot safely below the overlook.
+		if space != null:
+			for _i in range(12):
+				var a := randf_range(0.0, TAU)
+				var probe_y := randf_range(-105.0, -56.0)
+				var inner := Vector3(center_xz.x, probe_y, center_xz.y)
+				var outer := Vector3(center_xz.x + cos(a) * (bound_radius + 18.0), probe_y, center_xz.y + sin(a) * (bound_radius + 18.0))
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(inner, outer, 1))
+				if not hit.is_empty():
+					var cand := Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+					if cand.distance_to(spawn) >= 65.0 and cand.distance_to(checkpoint_pos) >= 40.0:
+						return cand
+		var fb_a := randf_range(0.0, TAU)
+		return Vector3(center_xz.x + cos(fb_a) * minf(bound_radius * 0.65, 58.0), -78.0, center_xz.y + sin(fb_a) * minf(bound_radius * 0.65, 58.0))
+
+	# Cast in random upward directions from open air slightly above/inward of the checkpoint so vertical,
+	# ring, and slanted caverns all yield real climbable surfaces upward of the checkpoint.
+	if space != null:
+		var air_origin := Vector3(
+			lerpf(checkpoint_pos.x, center_xz.x, 0.35),
+			minf(max_safe_y - 4.0, checkpoint_pos.y + 8.0),
+			lerpf(checkpoint_pos.z, center_xz.y, 0.35)
+		)
+		for _i in range(14):
+			var az := randf_range(0.0, TAU)
+			var elev := randf_range(0.42, 1.15)
+			var horiz := cos(elev)
+			var dir := Vector3(cos(az) * horiz, sin(elev), sin(az) * horiz).normalized()
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(air_origin, air_origin + dir * 155.0, 1))
+			if not hit.is_empty():
+				var cand := Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+				if cand.y >= checkpoint_pos.y + 18.0 and cand.y <= max_safe_y and cand.distance_to(checkpoint_pos) >= 34.0 and cand.distance_to(spawn) >= 65.0 and cand.distance_to(centipede_pos) >= 16.0:
+					return cand
+
+		for _j in range(10):
+			var a := randf_range(0.0, TAU)
+			var probe_y := clampf(checkpoint_pos.y + randf_range(38.0, 92.0), bottom_y + 40.0, max_safe_y)
+			var inner := Vector3(center_xz.x, probe_y, center_xz.y)
+			var outer := Vector3(center_xz.x + cos(a) * (bound_radius + 18.0), probe_y, center_xz.y + sin(a) * (bound_radius + 18.0))
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(inner, outer, 1))
+			if not hit.is_empty():
+				var cand := Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+				if cand.distance_to(checkpoint_pos) >= 30.0 and cand.distance_to(spawn) >= 65.0:
+					return cand
+
+	var fallback_a := randf_range(0.0, TAU)
+	var fallback_y := clampf(checkpoint_pos.y + randf_range(44.0, 76.0), bottom_y + 40.0, max_safe_y)
+	var fallback_r := minf(bound_radius * 0.65, 58.0)
+	return Vector3(center_xz.x + cos(fallback_a) * fallback_r, fallback_y, center_xz.y + sin(fallback_a) * fallback_r)
+
+func _pick_centipede_clearance_spot(space: PhysicsDirectSpaceState3D, checkpoint_pos: Vector3, fallback_target: Vector3) -> Vector3:
+	if space == null:
+		return fallback_target
+	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
+	var max_safe_y := -48.0
+	var center_xz := _local_center_near(checkpoint_pos)
+	var air_origin := Vector3(
+		lerpf(checkpoint_pos.x, center_xz.x, 0.35),
+		minf(max_safe_y - 4.0, checkpoint_pos.y + 8.0),
+		lerpf(checkpoint_pos.z, center_xz.y, 0.35)
+	)
+	for _i in range(12):
+		var az := randf_range(0.0, TAU)
+		var elev := randf_range(0.50, 1.20)
+		var horiz := cos(elev)
+		var dir := Vector3(cos(az) * horiz, sin(elev), sin(az) * horiz).normalized()
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(air_origin, air_origin + dir * 72.0, 1))
+		if not hit.is_empty():
+			var cand := Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+			if cand.y >= checkpoint_pos.y + 14.0 and cand.y <= max_safe_y and cand.distance_to(checkpoint_pos) >= 24.0 and cand.distance_to(spawn) >= 65.0:
+				return cand
+	return fallback_target
 
 # --- Opening Cavern Ambient Brightness fading smoothly over 60 seconds to subterranean darkness ---
 
