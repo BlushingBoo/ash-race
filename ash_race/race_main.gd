@@ -80,6 +80,8 @@ var race_active := false
 var race_scene_seen := false
 var practice_run := false
 var race_seed := 1
+var has_custom_seed := false
+var custom_seed_value := 0
 var race_difficulty := 1
 var race_mode := 0
 var race_team_mode := false
@@ -173,6 +175,8 @@ func _connect_ui() -> void:
 	ui.join_direct.connect(_join_direct)
 	ui.practice.connect(_start_practice)
 	ui.reroll.connect(_reroll)
+	ui.seed_changed.connect(_on_seed_changed)
+	ui.difficulty_selected.connect(_set_difficulty)
 	ui.cycle_difficulty.connect(_cycle_difficulty)
 	ui.toggle_team_mode.connect(_toggle_team_mode)
 	ui.lives_changed.connect(_on_lives_changed)
@@ -197,7 +201,12 @@ func _bind_steam_when_ready() -> void:
 	_log("Steam is not active. Direct lobbies are still available.")
 
 func _input(event: InputEvent) -> void:
-	if not mod_ready or not race_active:
+	if not mod_ready:
+		return
+	if not race_active:
+		if ui.menu_open() and event.is_action_pressed("ioa_escape"):
+			_close_submenu()
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
 		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
@@ -249,45 +258,59 @@ func _ensure_menu_button() -> void:
 		return
 	if race_active:
 		_end_race_session()
+	var list := menu_ui.find_child("MainList", true, false)
+	var sandbox := list.get_node_or_null("Sandbox") if list != null else menu_ui.find_child("Sandbox", true, false)
+	var settings := list.get_node_or_null("Settings") if list != null else menu_ui.find_child("Settings", true, false)
 	var existing := menu_ui.find_child("AshRaceButton", true, false)
 	if existing is Button and is_instance_valid(existing):
 		menu_button = existing
-		if menu_button.get_parent() != menu_ui:
-			menu_button.reparent(menu_ui)
 	else:
 		menu_button = Button.new()
 		menu_button.name = "AshRaceButton"
 		menu_button.text = "ASH RACE"
+		menu_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		menu_button.focus_mode = Control.FOCUS_ALL
 		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
-		var begin := menu_ui.find_child("Begin", true, false)
-		if begin is Button:
-			menu_button.theme = begin.theme
-			var font_size: int = begin.get_theme_font_size("font_size")
+		var ref_btn := sandbox if sandbox is Button else menu_ui.find_child("Begin", true, false)
+		if ref_btn is Button:
+			menu_button.theme = ref_btn.theme
+			menu_button.alignment = ref_btn.alignment
+			var font_size: int = ref_btn.get_theme_font_size("font_size")
 			if font_size > 0:
 				menu_button.add_theme_font_size_override("font_size", font_size)
 		menu_button.pressed.connect(_open_lobby_menu)
-		menu_ui.add_child(menu_button)
+		if list != null:
+			list.add_child(menu_button)
+		else:
+			menu_ui.add_child(menu_button)
 		_log("Added Ash Race to the main menu")
-	var quit_button := menu_ui.find_child("Quit", true, false)
-	menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	menu_button.size = Vector2(156, 28)
-	if quit_button is Control:
-		var quit_rect: Rect2 = quit_button.get_global_rect()
-		menu_button.global_position = Vector2(quit_rect.position.x + quit_rect.size.x * 0.5 - 78.0, quit_rect.end.y + 8.0)
+
+	# Keep AshRaceButton slotted natively inside MainList right between Sandbox and Settings.
+	if list != null:
+		if menu_button.get_parent() != list:
+			menu_button.reparent(list, false)
+		var target_idx := -1
+		if sandbox != null and sandbox.get_parent() == list:
+			target_idx = sandbox.get_index() + 1
+		elif settings != null and settings.get_parent() == list:
+			target_idx = settings.get_index()
+		if target_idx >= 0 and menu_button.get_index() != target_idx:
+			list.move_child(menu_button, mini(target_idx, list.get_child_count() - 1))
+		if sandbox is Control and settings is Control:
+			sandbox.focus_neighbor_bottom = sandbox.get_path_to(menu_button)
+			menu_button.focus_neighbor_top = menu_button.get_path_to(sandbox)
+			menu_button.focus_neighbor_bottom = menu_button.get_path_to(settings)
+			settings.focus_neighbor_top = settings.get_path_to(menu_button)
 	else:
 		var view := menu_ui.get_viewport().get_visible_rect().size
-		menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 150.0)
-	var list := menu_ui.find_child("MainList", true, false)
-	var list_visible := false
-	if list is CanvasItem:
-		list_visible = list.visible
+		menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 80.0)
+
 	if _reopen_lobby_on_menu and not ui.menu_open():
 		_reopen_lobby_on_menu = false
 		_open_lobby_menu(menu_ui)
-		menu_button.visible = false
 		return
-	menu_button.visible = list_visible and not ui.menu_open()
+	menu_button.visible = not ui.menu_open()
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
@@ -314,6 +337,11 @@ func _open_lobby_menu(host: Node = null) -> void:
 		host = get_tree().current_scene
 	_show_submenu(host)
 	ui.set_difficulty(race_difficulty)
+	var can_edit: bool = (not net.connected) or bool(net.is_host)
+	if can_edit:
+		ui.set_seed_display(str(custom_seed_value) if has_custom_seed else "", true)
+	else:
+		ui.set_seed_display(str(net.seed_value), false)
 	ui.show_menu("Ash Race", "Opening the lobby.")
 	_refresh_lobby_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -324,25 +352,36 @@ func _show_submenu(host: Node) -> void:
 	ui.attach_menu(ui.hud_root)
 	ui.visible = true
 	if host.name == "MainMenuUI" or host.find_child("MainList", true, false):
-		var list := host.find_child("MainList", true, false)
-		if list is CanvasItem:
-			list.visible = false
-			hidden_menu_nodes.append(list)
+		var default_tab := host.find_child("DefaultTab", true, false)
+		if default_tab is CanvasItem:
+			default_tab.visible = false
+			hidden_menu_nodes.append(default_tab)
+		else:
+			var list := host.find_child("MainList", true, false)
+			if list is CanvasItem:
+				list.visible = false
+				hidden_menu_nodes.append(list)
+		var ver := host.find_child("Version", true, false)
+		if ver is CanvasItem:
+			ver.visible = false
+			hidden_menu_nodes.append(ver)
 	elif host.find_child("VBoxContainer", true, false):
 		var box := host.find_child("VBoxContainer", true, false)
 		if box is CanvasItem:
 			box.visible = false
 			hidden_menu_nodes.append(box)
-	ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-	ui.menu_panel.offset_left = -165
-	ui.menu_panel.offset_top = -175
-	ui.menu_panel.offset_right = 165
-	ui.menu_panel.offset_bottom = 175
+	ui.menu_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.menu_panel.offset_left = 0
+	ui.menu_panel.offset_top = 0
+	ui.menu_panel.offset_right = 0
+	ui.menu_panel.offset_bottom = 0
 
 func _close_submenu() -> void:
 	ui.hide_all()
 	_restore_menu_nodes()
 	_ensure_menu_button()
+	if menu_button and is_instance_valid(menu_button) and menu_button.visible:
+		menu_button.grab_focus()
 
 func _restore_menu_nodes() -> void:
 	for node in hidden_menu_nodes:
@@ -356,39 +395,57 @@ func _release_menu_input() -> void:
 	if ui.menu_panel.get_parent() != ui.hud_root:
 		ui.attach_menu(ui.hud_root)
 	ui.menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-	ui.menu_panel.offset_left = -175
-	ui.menu_panel.offset_top = -140
-	ui.menu_panel.offset_right = 175
-	ui.menu_panel.offset_bottom = 140
+	ui.menu_panel.offset_left = -210
+	ui.menu_panel.offset_top = -135
+	ui.menu_panel.offset_right = 210
+	ui.menu_panel.offset_bottom = 135
 
 func _is_team_rush() -> bool:
 	return race_mode == 2
+
+func _resolve_run_seed() -> int:
+	if has_custom_seed:
+		race_seed = custom_seed_value
+		return race_seed
+	race_seed = _new_seed()
+	return race_seed
+
+func _on_seed_changed(raw_text: String) -> void:
+	if net.connected and not net.is_host:
+		_refresh_lobby_ui()
+		return
+	var trimmed := raw_text.strip_edges()
+	if trimmed != "" and trimmed.is_valid_int():
+		has_custom_seed = true
+		custom_seed_value = abs(int(trimmed))
+		race_seed = custom_seed_value
+		if net.connected and net.is_host:
+			net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit)
+	else:
+		has_custom_seed = false
+	_refresh_lobby_ui()
 
 func _refresh_lobby_ui() -> void:
 	if race_active or not ui.menu_open():
 		return
 	var active_diff: int = race_difficulty if not net.connected else int(net.difficulty)
-	var active_seed: int = race_seed if not net.connected else int(net.seed_value)
+	var active_seed: int = (custom_seed_value if has_custom_seed else race_seed) if not net.connected else int(net.seed_value)
 	var active_mode: int = race_mode if not net.connected else int(net.game_mode)
 	var active_teams: bool = active_mode != 0
 	var active_lives: int = race_lives if not net.connected else int(net.lives_limit)
 	var can_edit: bool = (not net.connected) or bool(net.is_host)
 	var can_invite_steam: bool = bool(net.steam_available) and int(net.lobby_id) != 0
 	var is_in_lobby: bool = bool(net.connected) or int(net.lobby_id) != 0
-	ui.update_lobby_controls(active_mode, gen.difficulty_name(active_diff), local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby)
+	ui.update_lobby_controls(active_mode, active_diff, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby, has_custom_seed, active_seed)
 	var lines: PackedStringArray = []
-	var lives_str := "Unlimited" if active_lives <= 0 else ("%d (shared/team)" % active_lives if active_mode == 2 else str(active_lives))
-	lines.append("Seed: %d  |  Lives: %s" % [active_seed, lives_str])
-	if active_mode == 2:
-		lines.append("Team Rush: First team to the bottom wins. Shared team checkpoints & lives.")
 	if net.lobby_code != "":
-		lines.append("Code: %s" % net.lobby_code)
+		lines.append("Lobby Code: %s" % net.lobby_code)
+	if is_in_lobby:
+		lines.append("Seed: %d" % active_seed)
 	if net.players.is_empty():
-		lines.append("Your role: %s%s" % [
-			"Spectator" if local_role == "spectator" else "Climber",
-			(" (%s)" % TEAM_NAMES[local_team]) if (active_teams and local_role != "spectator") else ""
-		])
-		lines.append("No lobby yet. Host, join, or practice.")
+		lines.append("No lobby active.")
+		lines.append("Click START for solo, or host/join above.")
+		lines.append("Steam uses 5-letter codes. Direct uses IP:24567.")
 	else:
 		var climbers_list: PackedStringArray = []
 		var spectators_list: PackedStringArray = []
@@ -412,14 +469,13 @@ func _refresh_lobby_ui() -> void:
 			lines.append("Spectators:")
 			for sp in spectators_list:
 				lines.append(sp)
-	lines.append("Steam lobbies use a 5-letter code. Direct lobbies use host IP and port 24567.")
 	ui.show_menu(net.status, "\n".join(lines))
 
 func _host_steam(difficulty: int) -> void:
 	race_difficulty = difficulty
-	race_seed = _new_seed()
+	var run_seed := _resolve_run_seed()
 	net.set_local_profile(local_role, local_team)
-	net.host_steam_lobby(_new_code(), race_seed, race_difficulty, race_mode, race_lives)
+	net.host_steam_lobby(_new_code(), run_seed, race_difficulty, race_mode, race_lives)
 
 func _join_steam(code: String) -> void:
 	if code.length() != 5:
@@ -429,8 +485,8 @@ func _join_steam(code: String) -> void:
 	net.join_steam_lobby(code)
 
 func _host_direct() -> void:
-	race_seed = _new_seed()
-	net.seed_value = race_seed
+	var run_seed := _resolve_run_seed()
+	net.seed_value = run_seed
 	net.difficulty = race_difficulty
 	net.game_mode = race_mode
 	net.lives_limit = race_lives
@@ -445,15 +501,18 @@ func _join_direct(address: String) -> void:
 	net.set_local_profile(local_role, local_team)
 	net.join_direct(address)
 
-func _cycle_difficulty() -> void:
+func _set_difficulty(difficulty: int) -> void:
 	if net.connected and not net.is_host:
 		_on_net_error("Only the host can change the difficulty.")
 		return
-	race_difficulty = (race_difficulty + 1) % 3
+	race_difficulty = clampi(difficulty, 0, 2)
 	ui.set_difficulty(race_difficulty)
 	if net.connected:
 		net.set_lobby_rules(net.seed_value, race_difficulty, net.game_mode, net.lives_limit)
 	_refresh_lobby_ui()
+
+func _cycle_difficulty() -> void:
+	_set_difficulty((race_difficulty + 1) % 3)
 
 func _toggle_team_mode() -> void:
 	if net.connected and not net.is_host:
@@ -490,6 +549,9 @@ func _reroll() -> void:
 		_on_net_error("Only the host can reroll the seed.")
 		return
 	race_seed = _new_seed()
+	has_custom_seed = true
+	custom_seed_value = race_seed
+	ui.set_seed_display(str(race_seed), true)
 	if net.connected:
 		net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit)
 	_refresh_lobby_ui()
@@ -497,8 +559,8 @@ func _reroll() -> void:
 func _start_practice(difficulty: int) -> void:
 	practice_run = true
 	race_difficulty = difficulty
-	race_seed = _new_seed()
-	_begin_local_race(race_seed, race_difficulty, race_mode, race_lives)
+	var run_seed := _resolve_run_seed()
+	_begin_local_race(run_seed, race_difficulty, race_mode, race_lives)
 
 func _start_lobby_race() -> void:
 	if not net.connected:
@@ -2270,6 +2332,7 @@ func _invite_steam_friends() -> void:
 
 func _disconnect_lobby_in_menu() -> void:
 	net.leave()
+	ui.set_seed_display(str(custom_seed_value) if has_custom_seed else "", true)
 	_refresh_lobby_ui()
 
 func _on_invite_joining() -> void:

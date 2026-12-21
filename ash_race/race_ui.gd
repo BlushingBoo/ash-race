@@ -6,6 +6,8 @@ signal host_direct
 signal join_direct(address: String)
 signal practice(difficulty: int)
 signal reroll
+signal seed_changed(seed_text: String)
+signal difficulty_selected(difficulty: int)
 signal cycle_difficulty
 signal toggle_team_mode
 signal lives_changed(lives: int)
@@ -44,25 +46,39 @@ var scorecard_footer: Label
 var progress_graph: Control
 
 var menu_panel: PanelContainer
-var lobby_box: VBoxContainer
-var results_box: VBoxContainer
+var lobby_box: Control
+var results_box: Control
 var status: Label
 var body: Label
 var code_edit: LineEdit
 var ip_edit: LineEdit
-var difficulty_button: Button
+var seed_edit: LineEdit
+var reroll_button: Button
+var difficulty_buttons: Dictionary = {}
 var mode_button: Button
-var lives_spin: SpinBox
+var lives_slider: HSlider
+var lives_value_label: Label
+var rules_hint_label: Label
 var role_button: Button
+var team_row: HBoxContainer
 var team_button: Button
+var steam_host_button: Button
+var steam_join_button: Button
+var direct_host_button: Button
+var direct_join_button: Button
 var invite_button: Button
 var leave_lobby_button: Button
+var nav_hint_label: Label
+var start_nav_button: Button
 var results_title: Label
 var results: Label
 var results_return_lobby_button: Button
 var results_close_button: Button
 
 var _bold_font: Font = null
+var _main_theme: Theme = null
+var _is_in_lobby: bool = false
+var _can_start_lobby: bool = false
 
 static func format_time(seconds: float) -> String:
 	var s := maxf(seconds, 0.0)
@@ -95,6 +111,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if ResourceLoader.exists("res://Fonts/Beholden/Beholden-Bold.ttf"):
 		_bold_font = load("res://Fonts/Beholden/Beholden-Bold.ttf")
+	if ResourceLoader.exists("res://ui/main_theme.tres"):
+		_main_theme = load("res://ui/main_theme.tres")
 
 	hud_root = Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -247,128 +265,390 @@ func _ready() -> void:
 	progress_graph.visible = false
 	hud_root.add_child(progress_graph)
 
-	# Lobby / Results menu panel.
+	# Lobby / Results menu panel (full-screen native Sandbox-style black screen in menu, compact overlay for in-race results).
 	menu_panel = PanelContainer.new()
 	menu_panel.visible = false
-	menu_panel.custom_minimum_size = Vector2(310, 320)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.04, 0.03, 0.025, 0.96)
-	style.border_color = Color(0.65, 0.48, 0.28, 0.55)
-	style.set_border_width_all(1)
-	style.set_content_margin_all(8)
-	menu_panel.add_theme_stylebox_override("panel", style)
+	menu_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if _main_theme:
+		menu_panel.theme = _main_theme
+	var menu_bg_style := StyleBoxFlat.new()
+	menu_bg_style.bg_color = Color(0.0, 0.0, 0.0, 1.0)
+	menu_bg_style.set_content_margin_all(0)
+	menu_panel.add_theme_stylebox_override("panel", menu_bg_style)
 
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(310, 320)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_panel.add_child(scroll)
+	var root_stack := Control.new()
+	root_stack.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_panel.add_child(root_stack)
 
-	var stack := VBoxContainer.new()
-	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(stack)
+	# --- Full-screen Sandbox-style Ash Race Setup Screen ---
+	var lobby_margin := MarginContainer.new()
+	lobby_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lobby_margin.add_theme_constant_override("margin_left", 24)
+	lobby_margin.add_theme_constant_override("margin_top", 16)
+	lobby_margin.add_theme_constant_override("margin_right", 24)
+	lobby_margin.add_theme_constant_override("margin_bottom", 14)
+	root_stack.add_child(lobby_margin)
+	lobby_box = lobby_margin
 
-	lobby_box = VBoxContainer.new()
-	lobby_box.add_theme_constant_override("separation", 3)
-	stack.add_child(lobby_box)
-	lobby_box.add_child(_label("ASH RACE", 14))
-	status = _label("", 11)
-	lobby_box.add_child(status)
-	body = _label("", 10)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lobby_box.add_child(body)
+	var lobby_root := VBoxContainer.new()
+	lobby_root.add_theme_constant_override("separation", 8)
+	lobby_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lobby_margin.add_child(lobby_root)
 
-	code_edit = LineEdit.new()
-	code_edit.placeholder_text = "Lobby code"
-	code_edit.max_length = 5
-	lobby_box.add_child(code_edit)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lobby_root.add_child(columns)
 
-	ip_edit = LineEdit.new()
-	ip_edit.placeholder_text = "Host IP for direct join"
-	lobby_box.add_child(ip_edit)
+	# LEFT COLUMN: ASH RACE difficulty selector + RULES (Mode, Lives, Set Seed)
+	var left_col := VBoxContainer.new()
+	left_col.add_theme_constant_override("separation", 6)
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 0.92
+	columns.add_child(left_col)
 
-	lobby_box.add_child(_button("Host Steam lobby", func(): host_steam.emit(_difficulty_from_ui())))
-	lobby_box.add_child(_button("Join Steam lobby", func(): join_steam.emit(code_edit.text.strip_edges().to_upper())))
-	lobby_box.add_child(_button("Host direct lobby", func(): host_direct.emit()))
-	lobby_box.add_child(_button("Join direct lobby", func(): join_direct.emit(ip_edit.text.strip_edges())))
-	lobby_box.add_child(_button("Practice this difficulty", func(): practice.emit(_difficulty_from_ui())))
-	difficulty_button = _button("Difficulty: Ash", func(): cycle_difficulty.emit())
-	lobby_box.add_child(difficulty_button)
-	mode_button = _button("Mode: Free-For-All", func(): toggle_team_mode.emit())
-	lobby_box.add_child(mode_button)
+	var title_lbl := _menu_label("ASH RACE", 20, Color(1.0, 0.0, 0.0, 1.0))
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	left_col.add_child(title_lbl)
+
+	var diff_list := VBoxContainer.new()
+	diff_list.add_theme_constant_override("separation", 2)
+	left_col.add_child(diff_list)
+	var diff_defs := [
+		{"id": 1, "label": "ASH", "depth": "2500m"},
+		{"id": 2, "label": "NIGHTMARE", "depth": "4000m"},
+		{"id": 0, "label": "CINDER", "depth": "6000m"},
+	]
+	difficulty_buttons.clear()
+	for ddef in diff_defs:
+		var did: int = int(ddef["id"])
+		var btn := _menu_button("%s   %s" % [String(ddef["label"]), String(ddef["depth"])], 14, func(): difficulty_selected.emit(did), HORIZONTAL_ALIGNMENT_LEFT)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_list.add_child(btn)
+		difficulty_buttons[did] = btn
+
+	var left_spacer := Control.new()
+	left_spacer.custom_minimum_size = Vector2(0, 6)
+	left_col.add_child(left_spacer)
+
+	var rules_hdr := _menu_label("RULES", 17, Color(1.0, 1.0, 1.0, 1.0))
+	left_col.add_child(rules_hdr)
+
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	var mode_lbl := _menu_label("Mode", 12, Color(0.92, 0.92, 0.92, 1.0))
+	mode_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_button = _menu_button("FREE-FOR-ALL", 12, func(): toggle_team_mode.emit(), HORIZONTAL_ALIGNMENT_RIGHT)
+	mode_row.add_child(mode_lbl)
+	mode_row.add_child(mode_button)
+	left_col.add_child(mode_row)
 
 	var lives_row := HBoxContainer.new()
-	lives_row.add_theme_constant_override("separation", 6)
-	var lives_lbl := _label("Lives (0 = unlimited):", 11)
+	lives_row.add_theme_constant_override("separation", 8)
+	var lives_lbl := _menu_label("Lives", 12, Color(0.92, 0.92, 0.92, 1.0))
 	lives_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lives_spin = SpinBox.new()
-	lives_spin.min_value = 0
-	lives_spin.max_value = 99
-	lives_spin.step = 1
-	lives_spin.rounded = true
-	lives_spin.value = 0
-	lives_spin.custom_minimum_size = Vector2(72, 0)
-	lives_spin.value_changed.connect(func(v: float): lives_changed.emit(clampi(int(round(v)), 0, 99)))
+	lives_value_label = _menu_label("Unlimited", 12, Color(1.0, 1.0, 1.0, 1.0))
+	lives_value_label.custom_minimum_size = Vector2(62, 0)
+	lives_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lives_slider = HSlider.new()
+	lives_slider.min_value = 0
+	lives_slider.max_value = 99
+	lives_slider.step = 1
+	lives_slider.rounded = true
+	lives_slider.value = 0
+	lives_slider.custom_minimum_size = Vector2(82, 18)
+	lives_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lives_slider.value_changed.connect(func(v: float):
+		var iv := clampi(int(round(v)), 0, 99)
+		lives_value_label.text = "Unlimited" if iv <= 0 else str(iv)
+		lives_changed.emit(iv)
+	)
 	lives_row.add_child(lives_lbl)
-	lives_row.add_child(lives_spin)
-	lobby_box.add_child(lives_row)
+	lives_row.add_child(lives_value_label)
+	lives_row.add_child(lives_slider)
+	left_col.add_child(lives_row)
 
-	role_button = _button("Role: Climber", func(): toggle_role.emit())
-	lobby_box.add_child(role_button)
-	team_button = _button("Team: Ember", func(): toggle_team.emit())
-	team_button.visible = false
-	lobby_box.add_child(team_button)
-	lobby_box.add_child(_button("Reroll seed", func(): reroll.emit()))
-	lobby_box.add_child(_button("Start race", func(): start_race.emit()))
-	invite_button = _button("Invite Steam friends", func(): invite_steam_friends.emit())
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 6)
+	var seed_lbl := _menu_label("Seed", 12, Color(0.92, 0.92, 0.92, 1.0))
+	seed_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_edit = _menu_line_edit("Random", 92, 10)
+	seed_edit.text_changed.connect(func(t: String): seed_changed.emit(t))
+	reroll_button = _menu_button("REROLL", 12, func(): reroll.emit(), HORIZONTAL_ALIGNMENT_RIGHT)
+	seed_row.add_child(seed_lbl)
+	seed_row.add_child(seed_edit)
+	seed_row.add_child(reroll_button)
+	left_col.add_child(seed_row)
+
+	rules_hint_label = _menu_label("Leave seed blank to randomize on start.", 10, Color(0.62, 0.60, 0.58, 1.0))
+	rules_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_col.add_child(rules_hint_label)
+
+	# RIGHT COLUMN: MULTIPLAYER (Role/Team, Steam, Direct, compact Lobby Roster)
+	var right_col := VBoxContainer.new()
+	right_col.add_theme_constant_override("separation", 6)
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 1.08
+	columns.add_child(right_col)
+
+	var mp_hdr := _menu_label("MULTIPLAYER", 18, Color(1.0, 1.0, 1.0, 1.0))
+	right_col.add_child(mp_hdr)
+
+	var profile_row := HBoxContainer.new()
+	profile_row.add_theme_constant_override("separation", 12)
+	var role_lbl := _menu_label("Role", 12, Color(0.92, 0.92, 0.92, 1.0))
+	role_button = _menu_button("CLIMBER", 12, func(): toggle_role.emit(), HORIZONTAL_ALIGNMENT_LEFT)
+	profile_row.add_child(role_lbl)
+	profile_row.add_child(role_button)
+
+	team_row = HBoxContainer.new()
+	team_row.add_theme_constant_override("separation", 6)
+	var team_lbl := _menu_label("Team", 12, Color(0.92, 0.92, 0.92, 1.0))
+	team_button = _menu_button("EMBER", 12, func(): toggle_team.emit(), HORIZONTAL_ALIGNMENT_LEFT)
+	team_row.add_child(team_lbl)
+	team_row.add_child(team_button)
+	team_row.visible = false
+	profile_row.add_child(team_row)
+	right_col.add_child(profile_row)
+
+	var steam_row := HBoxContainer.new()
+	steam_row.add_theme_constant_override("separation", 6)
+	var steam_lbl := _menu_label("Steam", 12, Color(0.92, 0.92, 0.92, 1.0))
+	steam_lbl.custom_minimum_size = Vector2(44, 0)
+	code_edit = _menu_line_edit("CODE", 56, 5)
+	steam_join_button = _menu_button("JOIN", 12, func(): join_steam.emit(code_edit.text.strip_edges().to_upper()))
+	steam_host_button = _menu_button("HOST", 12, func(): host_steam.emit(_difficulty_from_ui()))
+	invite_button = _menu_button("INVITE", 12, func(): invite_steam_friends.emit())
 	invite_button.visible = false
-	lobby_box.add_child(invite_button)
-	leave_lobby_button = _button("Leave lobby", func(): disconnect_lobby.emit())
+	steam_row.add_child(steam_lbl)
+	steam_row.add_child(code_edit)
+	steam_row.add_child(steam_join_button)
+	steam_row.add_child(steam_host_button)
+	steam_row.add_child(invite_button)
+	right_col.add_child(steam_row)
+
+	var direct_row := HBoxContainer.new()
+	direct_row.add_theme_constant_override("separation", 6)
+	var direct_lbl := _menu_label("Direct", 12, Color(0.92, 0.92, 0.92, 1.0))
+	direct_lbl.custom_minimum_size = Vector2(44, 0)
+	ip_edit = _menu_line_edit("Host IP", 112, 48)
+	direct_join_button = _menu_button("JOIN", 12, func(): join_direct.emit(ip_edit.text.strip_edges()))
+	direct_host_button = _menu_button("HOST", 12, func(): host_direct.emit())
+	direct_row.add_child(direct_lbl)
+	direct_row.add_child(ip_edit)
+	direct_row.add_child(direct_join_button)
+	direct_row.add_child(direct_host_button)
+	right_col.add_child(direct_row)
+
+	var roster_panel := PanelContainer.new()
+	roster_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var roster_style := StyleBoxFlat.new()
+	roster_style.bg_color = Color(0.04, 0.04, 0.04, 1.0)
+	roster_style.border_color = Color(0.28, 0.28, 0.28, 0.9)
+	roster_style.set_border_width_all(1)
+	roster_style.set_content_margin_all(8)
+	roster_panel.add_theme_stylebox_override("panel", roster_style)
+	right_col.add_child(roster_panel)
+
+	var roster_vbox := VBoxContainer.new()
+	roster_vbox.add_theme_constant_override("separation", 4)
+	roster_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roster_panel.add_child(roster_vbox)
+
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 6)
+	status = _menu_label("", 11, Color(1.0, 0.35, 0.35, 1.0))
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	leave_lobby_button = _menu_button("LEAVE", 11, func(): disconnect_lobby.emit(), HORIZONTAL_ALIGNMENT_RIGHT)
 	leave_lobby_button.visible = false
-	lobby_box.add_child(leave_lobby_button)
-	lobby_box.add_child(_button("Back", func(): back_requested.emit()))
+	status_row.add_child(status)
+	status_row.add_child(leave_lobby_button)
+	roster_vbox.add_child(status_row)
 
-	results_box = VBoxContainer.new()
-	results_box.visible = false
-	results_box.add_theme_constant_override("separation", 6)
-	stack.add_child(results_box)
-	results_title = _label("RACE RESULTS", 14)
-	results_box.add_child(results_title)
-	results = _label("", 11)
+	var roster_scroll := ScrollContainer.new()
+	roster_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roster_vbox.add_child(roster_scroll)
+
+	body = _menu_label("", 10, Color(0.84, 0.82, 0.78, 1.0))
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	roster_scroll.add_child(body)
+
+	# BOTTOM NAV BAR: BACK (left) and START / START RACE (right), matching native Sandbox menu
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 12)
+	var back_btn := _menu_button("BACK", 16, func(): back_requested.emit(), HORIZONTAL_ALIGNMENT_LEFT)
+	nav_hint_label = _menu_label("SOLO PRACTICE", 10, Color(0.54, 0.52, 0.50, 1.0))
+	nav_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nav_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	start_nav_button = _menu_button("START", 16, func(): _on_start_nav_pressed(), HORIZONTAL_ALIGNMENT_RIGHT)
+	nav.add_child(back_btn)
+	nav.add_child(nav_hint_label)
+	nav.add_child(start_nav_button)
+	lobby_root.add_child(nav)
+
+	# --- Compact In-Race Results Overlay ---
+	var results_margin := MarginContainer.new()
+	results_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	results_margin.add_theme_constant_override("margin_left", 16)
+	results_margin.add_theme_constant_override("margin_top", 14)
+	results_margin.add_theme_constant_override("margin_right", 16)
+	results_margin.add_theme_constant_override("margin_bottom", 14)
+	results_margin.visible = false
+	root_stack.add_child(results_margin)
+	results_box = results_margin
+
+	var results_vbox := VBoxContainer.new()
+	results_vbox.add_theme_constant_override("separation", 8)
+	results_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	results_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	results_margin.add_child(results_vbox)
+
+	results_title = _menu_label("RACE RESULTS", 18, Color(1.0, 0.0, 0.0, 1.0))
+	results_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	results_vbox.add_child(results_title)
+
+	var results_scroll := ScrollContainer.new()
+	results_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	results_vbox.add_child(results_scroll)
+
+	results = _menu_label("", 11, Color(0.92, 0.90, 0.86, 1.0))
+	results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	results.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	results_box.add_child(results)
-	results_box.add_child(_button("Spectate", func(): spectate_requested.emit()))
-	results_return_lobby_button = _button("Return to lobby", func(): return_to_lobby.emit())
-	results_return_lobby_button.visible = false
-	results_box.add_child(results_return_lobby_button)
-	results_close_button = _button("Back to menu", func(): close_results.emit())
-	results_box.add_child(results_close_button)
+	results_scroll.add_child(results)
 
-func update_lobby_controls(game_mode: int, difficulty_name: String, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false) -> void:
-	if difficulty_button:
-		difficulty_button.text = "Difficulty: %s" % difficulty_name
+	var results_nav := HBoxContainer.new()
+	results_nav.add_theme_constant_override("separation", 14)
+	results_nav.alignment = BoxContainer.ALIGNMENT_CENTER
+	results_nav.add_child(_menu_button("SPECTATE", 13, func(): spectate_requested.emit()))
+	results_return_lobby_button = _menu_button("LOBBY", 13, func(): return_to_lobby.emit())
+	results_return_lobby_button.visible = false
+	results_nav.add_child(results_return_lobby_button)
+	results_close_button = _menu_button("BACK TO MENU", 13, func(): close_results.emit())
+	results_nav.add_child(results_close_button)
+	results_vbox.add_child(results_nav)
+
+func _on_start_nav_pressed() -> void:
+	if _is_in_lobby:
+		start_race.emit()
+	else:
+		practice.emit(_difficulty_from_ui())
+
+func set_seed_display(seed_text: String, editable: bool = true) -> void:
+	if seed_edit == null:
+		return
+	seed_edit.editable = editable
+	if not seed_edit.has_focus() and seed_edit.text != seed_text:
+		seed_edit.text = seed_text
+	if reroll_button:
+		reroll_button.disabled = not editable
+
+func get_seed_text() -> String:
+	return seed_edit.text if seed_edit != null else ""
+
+func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false, has_custom_seed: bool = false, synced_seed: int = 0) -> void:
+	set_difficulty(difficulty_id)
+	_is_in_lobby = is_in_lobby
+	_can_start_lobby = is_in_lobby and can_edit_rules
+
+	var sel_bg := StyleBoxFlat.new()
+	sel_bg.bg_color = Color(0.58, 0.0, 0.0, 1.0)
+	sel_bg.set_content_margin_all(2)
+	sel_bg.content_margin_left = 4
+	sel_bg.content_margin_right = 4
+	var empty_bg := StyleBoxEmpty.new()
+
+	for did in difficulty_buttons.keys():
+		var btn: Button = difficulty_buttons[did]
+		var selected: bool = (int(did) == difficulty_id)
+		btn.disabled = not can_edit_rules
+		if selected:
+			btn.add_theme_stylebox_override("normal", sel_bg)
+			btn.add_theme_stylebox_override("hover", sel_bg)
+			btn.add_theme_stylebox_override("pressed", sel_bg)
+			btn.add_theme_stylebox_override("focus", sel_bg)
+			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
+		else:
+			btn.add_theme_stylebox_override("normal", empty_bg)
+			btn.add_theme_stylebox_override("hover", empty_bg)
+			btn.add_theme_stylebox_override("pressed", empty_bg)
+			btn.add_theme_stylebox_override("focus", empty_bg)
+			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.45, 0.45, 1.0))
+
 	if mode_button:
 		match game_mode:
 			1:
-				mode_button.text = "Mode: Teams"
+				mode_button.text = "TEAMS"
 			2:
-				mode_button.text = "Mode: Team Rush"
+				mode_button.text = "TEAM RUSH"
 			_:
-				mode_button.text = "Mode: Free-For-All"
-	if lives_spin:
+				mode_button.text = "FREE-FOR-ALL"
+		mode_button.disabled = not can_edit_rules
+
+	if lives_slider and lives_value_label:
 		var clamped := clampi(lives, 0, 99)
-		if int(round(lives_spin.value)) != clamped:
-			lives_spin.set_value_no_signal(float(clamped))
-		lives_spin.editable = can_edit_rules
+		if int(round(lives_slider.value)) != clamped:
+			lives_slider.set_value_no_signal(float(clamped))
+		lives_slider.editable = can_edit_rules
+		lives_value_label.text = "Unlimited" if clamped <= 0 else str(clamped)
+
+	if seed_edit:
+		seed_edit.editable = can_edit_rules
+		if not can_edit_rules:
+			seed_edit.text = str(synced_seed) if synced_seed > 0 else ""
+		elif is_in_lobby and not has_custom_seed and not seed_edit.has_focus() and seed_edit.text.strip_edges() == "":
+			seed_edit.placeholder_text = str(synced_seed) if synced_seed > 0 else "Random"
+		else:
+			seed_edit.placeholder_text = "Random"
+	if reroll_button:
+		reroll_button.disabled = not can_edit_rules
+
+	if rules_hint_label:
+		if game_mode == 2:
+			rules_hint_label.text = "Team Rush: first team to the bottom wins. Shared checkpoints & lives."
+		elif has_custom_seed:
+			rules_hint_label.text = "Fixed seed active. Clear or click REROLL to change."
+		else:
+			rules_hint_label.text = "Leave seed blank to randomize on start."
+
 	if role_button:
-		role_button.text = "Role: Spectator" if role == "spectator" else "Role: Climber"
-	if team_button:
-		team_button.visible = (game_mode != 0) and role != "spectator"
-		team_button.text = "Team: Ash" if team == 1 else "Team: Ember"
+		role_button.text = "SPECTATOR" if role == "spectator" else "CLIMBER"
+	if team_row and team_button:
+		team_row.visible = (game_mode != 0) and role != "spectator"
+		team_button.text = "ASH" if team == 1 else "EMBER"
+		team_button.add_theme_color_override("font_color", Color(0.55, 0.80, 1.0, 1.0) if team == 1 else Color(1.0, 0.56, 0.34, 1.0))
 	if invite_button:
 		invite_button.visible = can_invite_steam
 	if leave_lobby_button:
 		leave_lobby_button.visible = is_in_lobby
+	if nav_hint_label:
+		if not is_in_lobby:
+			nav_hint_label.text = "SOLO RUN"
+		elif can_edit_rules:
+			nav_hint_label.text = "LOBBY HOST"
+		else:
+			nav_hint_label.text = "WAITING FOR HOST"
+	if start_nav_button:
+		start_nav_button.text = "START RACE" if is_in_lobby else "START"
+		start_nav_button.disabled = is_in_lobby and not can_edit_rules
 
 func show_menu(status_text: String, body_text: String) -> void:
 	visible = true
@@ -377,6 +657,15 @@ func show_menu(status_text: String, body_text: String) -> void:
 	spectator_hint.visible = false
 	if progress_graph:
 		progress_graph.visible = false
+	var bg_full := StyleBoxFlat.new()
+	bg_full.bg_color = Color(0.0, 0.0, 0.0, 1.0)
+	bg_full.set_content_margin_all(0)
+	menu_panel.add_theme_stylebox_override("panel", bg_full)
+	menu_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_panel.offset_left = 0
+	menu_panel.offset_top = 0
+	menu_panel.offset_right = 0
+	menu_panel.offset_bottom = 0
 	menu_panel.visible = true
 	lobby_box.visible = true
 	results_box.visible = false
@@ -397,6 +686,17 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 	scorecard_panel.visible = false
 	if progress_graph:
 		progress_graph.visible = false
+	var bg_res := StyleBoxFlat.new()
+	bg_res.bg_color = Color(0.02, 0.02, 0.02, 0.94)
+	bg_res.border_color = Color(0.58, 0.0, 0.0, 0.9)
+	bg_res.set_border_width_all(1)
+	bg_res.set_content_margin_all(0)
+	menu_panel.add_theme_stylebox_override("panel", bg_res)
+	menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+	menu_panel.offset_left = -210
+	menu_panel.offset_top = -135
+	menu_panel.offset_right = 210
+	menu_panel.offset_bottom = 135
 	menu_panel.visible = true
 	lobby_box.visible = false
 	results_box.visible = true
@@ -405,7 +705,7 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 	if results_return_lobby_button:
 		results_return_lobby_button.visible = in_lobby
 	if results_close_button:
-		results_close_button.text = "Leave lobby" if in_lobby else "Back to menu"
+		results_close_button.text = "LEAVE LOBBY" if in_lobby else "BACK TO MENU"
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -594,6 +894,71 @@ func _button(text: String, callback: Callable) -> Button:
 	button.text = text
 	button.pressed.connect(callback)
 	return button
+
+func _menu_label(text: String, size: int, color: Color = Color(1.0, 1.0, 1.0, 1.0)) -> Label:
+	var label := Label.new()
+	label.text = text
+	if _bold_font:
+		label.add_theme_font_override("font", _bold_font)
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+func _menu_button(text: String, size: int, callback: Callable, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.alignment = align
+	button.focus_mode = Control.FOCUS_ALL
+	if _main_theme:
+		button.theme = _main_theme
+	if _bold_font:
+		button.add_theme_font_override("font", _bold_font)
+	button.add_theme_font_size_override("font_size", size)
+	var empty_sb := StyleBoxEmpty.new()
+	empty_sb.content_margin_left = 3
+	empty_sb.content_margin_right = 3
+	empty_sb.content_margin_top = 1
+	empty_sb.content_margin_bottom = 1
+	button.add_theme_stylebox_override("normal", empty_sb)
+	button.add_theme_stylebox_override("hover", empty_sb)
+	button.add_theme_stylebox_override("pressed", empty_sb)
+	button.add_theme_stylebox_override("focus", empty_sb)
+	button.add_theme_stylebox_override("disabled", empty_sb)
+	button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+	button.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
+	button.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
+	button.add_theme_color_override("font_pressed_color", Color(0.85, 0.0, 0.0, 1.0))
+	button.add_theme_color_override("font_disabled_color", Color(0.42, 0.42, 0.42, 1.0))
+	button.pressed.connect(callback)
+	return button
+
+func _menu_line_edit(placeholder: String, min_width: float, max_len: int = 32) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.placeholder_text = placeholder
+	edit.max_length = max_len
+	edit.custom_minimum_size = Vector2(min_width, 20)
+	if _bold_font:
+		edit.add_theme_font_override("font", _bold_font)
+	edit.add_theme_font_size_override("font_size", 11)
+	edit.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+	edit.add_theme_color_override("font_uneditable_color", Color(0.75, 0.72, 0.68, 1.0))
+	edit.add_theme_color_override("font_placeholder_color", Color(0.46, 0.44, 0.42, 1.0))
+	edit.add_theme_color_override("caret_color", Color(1.0, 0.0, 0.0, 1.0))
+	var normal_sb := StyleBoxFlat.new()
+	normal_sb.bg_color = Color(0.06, 0.06, 0.06, 1.0)
+	normal_sb.border_color = Color(0.38, 0.38, 0.38, 1.0)
+	normal_sb.set_border_width_all(1)
+	normal_sb.content_margin_left = 4
+	normal_sb.content_margin_right = 4
+	normal_sb.content_margin_top = 1
+	normal_sb.content_margin_bottom = 1
+	var focus_sb := normal_sb.duplicate()
+	focus_sb.border_color = Color(0.92, 0.0, 0.0, 1.0)
+	edit.add_theme_stylebox_override("normal", normal_sb)
+	edit.add_theme_stylebox_override("focus", focus_sb)
+	edit.add_theme_stylebox_override("read_only", normal_sb)
+	return edit
 
 
 class ColorDotControl extends Control:
