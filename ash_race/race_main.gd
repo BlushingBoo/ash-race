@@ -995,6 +995,35 @@ func _format_team_rush_brief(tinfo: Dictionary) -> String:
 	var lives_part := (", %d/%d lives" % [int(tinfo.get("lives_left", 0)), race_lives]) if race_lives > 0 else ""
 	return "%s %dm (cp %dm%s)" % [tname, int(float(tinfo.get("best_depth", 0.0))), int(float(tinfo.get("checkpoint_depth", 0.0))), lives_part]
 
+func _current_biome_label(depth: float) -> String:
+	var world := get_tree().current_scene
+	if world == null or world.name != "AshRaceWorld":
+		return ""
+	var world_layout = world.get("layout")
+	if not (world_layout is Dictionary):
+		return ""
+	var finish_depth := -float(world_layout.get("finish_y", -2500.0))
+	if depth >= finish_depth - 48.0:
+		return "Finish Arena"
+	var zones = world_layout.get("biomes", [])
+	if not (zones is Array) or zones.is_empty():
+		return ""
+	var chosen: Dictionary = zones[0]
+	for raw_z in zones:
+		if not (raw_z is Dictionary):
+			continue
+		var sd := float(raw_z.get("start_depth", 0.0))
+		var ed := float(raw_z.get("end_depth", sd + float(raw_z.get("span", 420.0))))
+		if depth >= sd and depth < ed:
+			chosen = raw_z
+			break
+		if depth >= sd:
+			chosen = raw_z
+	var dname := String(chosen.get("display_name", ""))
+	if dname != "":
+		return dname
+	return gen.biome_display_name(String(chosen.get("biome", "")))
+
 func _hud_text(prefix: String) -> String:
 	var depth := 0.0
 	if spectating and spectate_camera and is_instance_valid(spectate_camera):
@@ -1018,8 +1047,10 @@ func _hud_text(prefix: String) -> String:
 		stat_str = ("team lives %d/%d" % [maxi(0, race_lives - used), race_lives]) if race_lives > 0 else ("falls %d" % deaths)
 	else:
 		stat_str = ("lives %d/%d" % [maxi(0, race_lives - deaths), race_lives]) if race_lives > 0 else ("falls %d" % deaths)
-	var line := "ASH RACE  %s  seed %d\n%s   depth %dm   place %s   %s" % [
-		gen.difficulty_name(race_difficulty), race_seed, time_str, int(depth), place_str, stat_str
+	var biome_str := _current_biome_label(depth)
+	var biome_part := ("  •  %s" % biome_str) if biome_str != "" else ""
+	var line := "ASH RACE  %s  seed %d%s\n%s   depth %dm   place %s   %s" % [
+		gen.difficulty_name(race_difficulty), race_seed, biome_part, time_str, int(depth), place_str, stat_str
 	]
 	if _is_team_rush():
 		var by_team: Dictionary = ranking["team_rush"].get("by_team", {})
