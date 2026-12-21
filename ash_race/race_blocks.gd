@@ -12,29 +12,15 @@ static var _brazier_bowl_mesh: Mesh = null
 static var _brazier_coal_mesh: Mesh = null
 static var _brazier_iron_mat: StandardMaterial3D = null
 
-# Exact canonical campaign stone & root materials (measured directly from TallCube.glb,
-# Rock_02.glb, and Roots.glb in idols_of_ash.pck).
+# Exact canonical campaign material resources directly from idols_of_ash.pck:
+# - Wall_04.tres: metallic=0.50, detail_enabled=true (MUL Shell_Colorized @ uv2=0.02), world triplanar @ 0.07
+# - Rock_02.tres: metallic=0.34, detail_enabled=true (MUL Wall_05 @ uv2), world triplanar @ 0.07
+# - Wood_01.tres: native Roots.glb bark/wood material @ 0.375
 const NATIVE_MAT_SPECS := {
-	"wall_04": {
-		"path": "res://Art/Textures/Wall_04.png",
-		"scale": 0.070,
-		"tint": Color(0.80, 0.80, 0.80),
-	},
-	"wall_05": {
-		"path": "res://Art/Textures/Wall_05.png",
-		"scale": 0.070,
-		"tint": Color(0.57, 0.57, 0.57),
-	},
-	"wall_05_dark": {
-		"path": "res://Art/Textures/Wall_05.png",
-		"scale": 0.070,
-		"tint": Color(0.42, 0.42, 0.43),
-	},
-	"roots_wood": {
-		"path": "res://Art/Textures/Wood_Colorized.png",
-		"scale": 0.375,
-		"tint": Color(1.0, 1.0, 1.0),
-	},
+	"wall_04": {"res": "res://Art/Textures/Wall_04.tres"},
+	"wall_05": {"res": "res://Art/Textures/Rock_02.tres"},
+	"wall_05_dark": {"res": "res://Art/Textures/Rock_02.tres", "tint": Color(0.42, 0.42, 0.43)},
+	"roots_wood": {"res": "res://Art/Textures/Wood_01.tres", "world_triplanar": true},
 }
 
 const ALL_BLOCK_TYPES := [
@@ -62,21 +48,28 @@ func get_material(mat_id: String) -> StandardMaterial3D:
 		return _mat_cache[mat_id]
 
 	var spec: Dictionary = NATIVE_MAT_SPECS[mat_id]
-	var mat := StandardMaterial3D.new()
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = true
-	mat.uv1_triplanar_sharpness = 1.0
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.roughness = 1.0
-	mat.metallic = 0.0
-	mat.metallic_specular = 0.0
-
-	var tpath := String(spec["path"])
-	if ResourceLoader.exists(tpath):
-		mat.albedo_texture = load(tpath)
-	var sc: float = float(spec["scale"])
-	mat.uv1_scale = Vector3(sc, sc, sc)
-	mat.albedo_color = spec["tint"]
+	var rpath := String(spec["res"])
+	var mat: StandardMaterial3D = null
+	if ResourceLoader.exists(rpath):
+		var loaded = load(rpath)
+		if loaded is StandardMaterial3D:
+			if spec.has("tint") or spec.has("world_triplanar"):
+				mat = loaded.duplicate()
+				if spec.has("tint"):
+					mat.albedo_color = spec["tint"]
+				if spec.get("world_triplanar", false):
+					mat.uv1_triplanar = true
+					mat.uv1_world_triplanar = true
+			else:
+				mat = loaded
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat.roughness = 1.0
+		mat.metallic = 0.5
+		mat.metallic_specular = 0.0
 	_mat_cache[mat_id] = mat
 	return mat
 
@@ -285,13 +278,21 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outward_hint: Vec
 	var n := (c - a).cross(b - a)
 	if n.length_squared() < 1e-10:
 		return
-	if n.dot(outward_hint) < 0.0:
+	var face_n := n.normalized()
+	if face_n.dot(outward_hint) < 0.0:
+		face_n = -face_n
+		st.set_normal(face_n)
 		st.add_vertex(a)
+		st.set_normal(face_n)
 		st.add_vertex(c)
+		st.set_normal(face_n)
 		st.add_vertex(b)
 	else:
+		st.set_normal(face_n)
 		st.add_vertex(a)
+		st.set_normal(face_n)
 		st.add_vertex(b)
+		st.set_normal(face_n)
 		st.add_vertex(c)
 
 func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, outward_hint: Vector3) -> void:
@@ -369,7 +370,6 @@ func _add_prism(st: SurfaceTool, base_center: Vector3, r_bot: float, r_top: floa
 		_tri(st, base_center, bot_pts[ni], bot_pts[i], Vector3.DOWN)
 
 func _commit_mesh(st: SurfaceTool) -> ArrayMesh:
-	st.generate_normals()
 	return st.commit()
 
 # =============================================================================
@@ -388,11 +388,14 @@ func _make_basalt_cluster() -> ArrayMesh:
 		[Vector2(-1.7, -3.3), 2.0, 8.2],
 		[Vector2(2.3, -2.7), 2.5, 9.3],
 	]
-	for entry in ring:
+	for idx in ring.size():
+		var entry = ring[idx]
 		var off: Vector2 = entry[0]
 		var r: float = float(entry[1])
 		var h: float = float(entry[2])
-		_add_prism(st, Vector3(off.x, -12.0, off.y), r * 1.08, r * 0.96, h, 6, 0.25)
+		var base_y := -12.0 + float(idx + 1) * 0.16
+		var yaw := 0.25 + float(idx + 1) * 0.19
+		_add_prism(st, Vector3(off.x, base_y, off.y), r * 1.08, r * 0.96, h - float(idx + 1) * 0.16, 6, yaw)
 	return _commit_mesh(st)
 
 func _make_iron_truss() -> ArrayMesh:
@@ -407,18 +410,23 @@ func _make_iron_truss() -> ArrayMesh:
 	var bays := 5
 	var step := (half_l * 2.0) / float(bays)
 	for i in range(bays + 1):
-		var x := -half_l + float(i) * step
-		_add_box(st, Vector3(x, 0.0, -hw), Vector3(0.32, hh * 2.0, 0.32))
-		_add_box(st, Vector3(x, 0.0, hw), Vector3(0.32, hh * 2.0, 0.32))
-		_add_box(st, Vector3(x, hh, 0.0), Vector3(0.62, 0.26, hw * 2.15))
-		_add_box(st, Vector3(x, -hh, 0.0), Vector3(0.36, 0.26, hw * 2.05))
+		var raw_x := -half_l + float(i) * step
+		var x := clampf(raw_x, -half_l + 0.22, half_l - 0.22)
+		# Vertical posts butt cleanly inside top/bottom rails (no coplanar caps)
+		_add_box(st, Vector3(x, 0.0, -hw), Vector3(0.32, (hh - 0.16) * 2.0, 0.32))
+		_add_box(st, Vector3(x, 0.0, hw), Vector3(0.32, (hh - 0.16) * 2.0, 0.32))
+		# Cross-ties terminate cleanly inside the rails (zero coplanar end faces with rails, posts, or braces)
+		_add_box(st, Vector3(x, hh + 0.02, 0.0), Vector3(0.56, 0.24, hw * 1.94))
+		_add_box(st, Vector3(x, -hh - 0.02, 0.0), Vector3(0.38, 0.24, hw * 1.94))
 		if i < bays:
-			var nx := x + step
-			_add_box(st, Vector3((x + nx) * 0.5, hh + 0.08, 0.0), Vector3(step * 0.92, 0.18, hw * 1.45))
+			var nx := clampf(raw_x + step, -half_l + 0.22, half_l - 0.22)
+			# Deck plate sits cleanly proud ON TOP of the cross-ties (zero overlap with rails/ties)
+			_add_box(st, Vector3((x + nx) * 0.5, hh + 0.23, 0.0), Vector3((nx - x) * 0.90, 0.16, hw * 1.50))
 			for sz in [-1.0, 1.0]:
 				var z: float = float(sz) * hw
-				_add_beam(st, Vector3(x, -hh, z), Vector3(nx, hh, z), 0.22, 0.24)
-				_add_beam(st, Vector3(x, hh, z), Vector3(nx, -hh, z), 0.22, 0.24)
+				# Offset X-braces cleanly inside post thickness & separated from each other (zero Z-fighting!)
+				_add_beam(st, Vector3(x, -hh + 0.18, z + 0.06), Vector3(nx, hh - 0.18, z + 0.06), 0.10, 0.22)
+				_add_beam(st, Vector3(x, hh - 0.18, z - 0.06), Vector3(nx, -hh + 0.18, z - 0.06), 0.10, 0.20)
 	return _commit_mesh(st)
 
 func _make_iron_cage_ring() -> ArrayMesh:
@@ -432,36 +440,43 @@ func _make_iron_cage_ring() -> ArrayMesh:
 		var a1 := TAU * float(i + 1) / float(sides)
 		var p0 := Vector3(cos(a0) * r, 0.0, sin(a0) * r)
 		var p1 := Vector3(cos(a1) * r, 0.0, sin(a1) * r)
-		_add_beam(st, p0 + Vector3(0.0, 6.6, 0.0), p1 + Vector3(0.0, 6.6, 0.0), 1.35, 0.85)
-		_add_beam(st, p0, p1, 1.15, 0.72)
-		_add_beam(st, p0 + Vector3(0.0, -6.6, 0.0), p1 + Vector3(0.0, -6.6, 0.0), 1.35, 0.85)
-		_add_box(st, p0, Vector3(0.75, 14.0, 0.75))
+		# Alternate even/odd octagon chords slightly in height & Y so corner joints never have coplanar faces
+		var alt_y := 0.04 if (i % 2 == 0) else -0.04
+		var h_rim := 0.86 if (i % 2 == 0) else 0.78
+		var h_mid := 0.74 if (i % 2 == 0) else 0.66
+		var w_rim := 1.32 if (i % 2 == 0) else 1.24
+		var w_mid := 1.12 if (i % 2 == 0) else 1.04
+		_add_beam(st, p0 + Vector3(0.0, 6.6 + alt_y, 0.0), p1 + Vector3(0.0, 6.6 + alt_y, 0.0), w_rim, h_rim)
+		_add_beam(st, p0 + Vector3(0.0, alt_y, 0.0), p1 + Vector3(0.0, alt_y, 0.0), w_mid, h_mid)
+		_add_beam(st, p0 + Vector3(0.0, -6.6 + alt_y, 0.0), p1 + Vector3(0.0, -6.6 + alt_y, 0.0), w_rim, h_rim)
+		_add_box(st, p0, Vector3(0.92, 14.3, 0.92))
 		if i % 2 == 0:
-			_add_beam(st, p0 + Vector3(0.0, -6.4, 0.0), p1 + Vector3(0.0, 6.4, 0.0), 0.36, 0.36)
-	# Cross-beams, central brazier plinth (top at y = +0.60), and 4 diagonal hanger chains to the upper ring!
-	_add_beam(st, Vector3(-r, 0.0, 0.0), Vector3(r, 0.0, 0.0), 1.1, 0.65)
-	_add_beam(st, Vector3(0.0, 0.0, -r), Vector3(0.0, 0.0, r), 1.1, 0.65)
+			_add_beam(st, p0 + Vector3(0.0, -6.1, 0.0), p1 + Vector3(0.0, 6.1, 0.0), 0.34, 0.34)
+	# Lapped cross-beams (separated cleanly from mid-ring & each other so zero Z-fighting!), plinth, and 4 diagonal hanger chains.
+	_add_beam(st, Vector3(-r + 0.3, -0.15, 0.0), Vector3(r - 0.3, -0.15, 0.0), 1.08, 0.54)
+	_add_beam(st, Vector3(0.0, 0.12, -r + 0.3), Vector3(0.0, 0.12, r - 0.3), 1.02, 0.52)
 	_add_box(st, Vector3(0.0, 0.15, 0.0), Vector3(2.5, 0.9, 2.5))
 	for i in 4:
 		var ca := float(i) * (PI * 0.5) + PI * 0.25
-		_add_beam(st, Vector3(cos(ca) * 1.1, 0.55, sin(ca) * 1.1), Vector3(cos(ca) * r, 6.5, sin(ca) * r), 0.32, 0.32)
+		_add_beam(st, Vector3(cos(ca) * 1.1, 0.55, sin(ca) * 1.1), Vector3(cos(ca) * (r - 0.3), 6.2, sin(ca) * (r - 0.3)), 0.30, 0.30)
 	return _commit_mesh(st)
 
 func _make_timber_balcony() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_box(st, Vector3(0.0, -2.6, 0.3), Vector3(9.8, 6.8, 1.6))
+	_add_box(st, Vector3(0.0, -2.6, 0.25), Vector3(9.8, 6.8, 1.6))
 	_add_box(st, Vector3(0.0, -0.55, 6.0), Vector3(9.2, 1.1, 12.0))
 	for jx in [-3.8, -1.3, 1.3, 3.8]:
-		_add_box(st, Vector3(float(jx), -1.45, 6.4), Vector3(0.65, 0.85, 13.0))
+		_add_box(st, Vector3(float(jx), -1.48, 6.55), Vector3(0.65, 0.85, 12.5))
 	for sx in [-3.5, 3.5]:
-		_add_beam(st, Vector3(float(sx), -6.2, 0.6), Vector3(float(sx), -1.1, 10.6), 0.78, 0.82)
-	_add_box(st, Vector3(0.0, 0.32, 11.65), Vector3(9.2, 0.64, 0.7))
+		_add_beam(st, Vector3(float(sx), -6.2, 0.6), Vector3(float(sx), -1.12, 10.6), 0.76, 0.80)
+	# Overhanging stone front coping proud of deck edges so there are zero flush coplanar seams
+	_add_box(st, Vector3(0.0, 0.30, 11.64), Vector3(9.38, 0.68, 0.82))
 	for px in [-4.2, -1.5, 1.5, 4.2]:
-		_add_box(st, Vector3(float(px), 0.95, 11.65), Vector3(0.75, 1.4, 0.75))
+		_add_box(st, Vector3(float(px), 0.96, 11.64), Vector3(0.74, 1.44, 0.92))
 	for pz in [3.5, 7.6]:
-		_add_box(st, Vector3(-4.2, 0.75, float(pz)), Vector3(0.7, 1.2, 0.7))
-		_add_box(st, Vector3(4.2, 0.75, float(pz)), Vector3(0.7, 1.2, 0.7))
+		_add_box(st, Vector3(-4.26, 0.75, float(pz)), Vector3(0.74, 1.24, 0.74))
+		_add_box(st, Vector3(4.26, 0.75, float(pz)), Vector3(0.74, 1.24, 0.74))
 	return _commit_mesh(st)
 
 func _make_stepped_ziggurat() -> ArrayMesh:
@@ -504,8 +519,8 @@ func _make_ribbed_vault_arch() -> ArrayMesh:
 	for sz in [-1.0, 1.0]:
 		var z: float = float(sz) * 4.5
 		_add_box(st, Vector3(0.0, 0.7, z), Vector3(3.4, 1.4, 2.4))
-		_add_box(st, Vector3(0.0, 3.4, z), Vector3(2.6, 4.4, 1.8))
-		_add_box(st, Vector3(0.0, 5.8, z), Vector3(3.2, 0.75, 2.3))
+		_add_box(st, Vector3(0.0, 3.45, z), Vector3(2.6, 4.3, 1.8))
+		_add_box(st, Vector3(0.0, 5.82, z), Vector3(3.2, 0.78, 2.3))
 	var half_pts := [
 		Vector3(0.0, 5.9, 4.5),
 		Vector3(0.0, 7.6, 3.85),
@@ -520,25 +535,32 @@ func _make_ribbed_vault_arch() -> ArrayMesh:
 			var p1: Vector3 = half_pts[i + 1]
 			var a := Vector3(0.0, p0.y, p0.z * sign_z)
 			var b := Vector3(0.0, p1.y, p1.z * sign_z)
-			_add_beam(st, a, b, 1.45, 2.4)
-			_add_beam(st, a + Vector3(0.0, 0.45, 0.0), b + Vector3(0.0, 0.45, 0.0), 0.75, 3.1)
-	_add_box(st, Vector3(0.0, 10.55, 0.0), Vector3(3.3, 1.5, 1.6))
+			# Alternate stepped voussoir widths along the arch so adjacent segments never share coplanar X faces!
+			var side_jit := 0.04 if sign_z > 0.0 else -0.04
+			var w_main := (1.52 if i % 2 == 0 else 1.38) + side_jit
+			var w_rib := (0.82 if i % 2 == 0 else 0.68) + side_jit
+			var h_main := 2.44 if i % 2 == 0 else 2.34
+			var h_rib := 3.16 if i % 2 == 0 else 3.04
+			_add_beam(st, a, b, w_main, h_main)
+			_add_beam(st, a + Vector3(0.0, 0.64, 0.0), b + Vector3(0.0, 0.64, 0.0), w_rib, h_rib)
+	_add_box(st, Vector3(0.0, 10.58, 0.0), Vector3(3.45, 1.56, 1.68))
 	return _commit_mesh(st)
 
 func _make_timber_catwalk() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_box(st, Vector3(0.0, -0.75, -1.85), Vector3(20.0, 0.9, 0.75))
-	_add_box(st, Vector3(0.0, -0.75, 1.85), Vector3(20.0, 0.9, 0.75))
+	_add_box(st, Vector3(0.0, -0.82, -1.85), Vector3(20.0, 0.9, 0.75))
+	_add_box(st, Vector3(0.0, -0.82, 1.85), Vector3(20.0, 0.9, 0.75))
 	for i in 10:
 		var px := -9.0 + float(i) * 2.0
 		var y_jit := 0.03 if (i % 2 == 0) else -0.02
 		_add_box(st, Vector3(px, -0.22 + y_jit, 0.0), Vector3(1.86, 0.44, 5.2))
-	_add_box(st, Vector3(0.0, 0.24, -2.42), Vector3(20.0, 0.48, 0.38))
-	_add_box(st, Vector3(0.0, 0.24, 2.42), Vector3(20.0, 0.48, 0.38))
+	# Inset curbs slightly in X (19.80 vs 20.0) and seat cleanly above planks so zero coplanar faces!
+	_add_box(st, Vector3(0.0, 0.28, -2.44), Vector3(19.80, 0.46, 0.36))
+	_add_box(st, Vector3(0.0, 0.28, 2.44), Vector3(19.80, 0.46, 0.36))
 	for px in [-8.5, -2.8, 2.8, 8.5]:
-		_add_box(st, Vector3(float(px), 0.85, -2.42), Vector3(0.45, 1.45, 0.45))
-		_add_box(st, Vector3(float(px), 0.85, 2.42), Vector3(0.45, 1.45, 0.45))
+		_add_box(st, Vector3(float(px), 0.88, -2.44), Vector3(0.46, 1.46, 0.46))
+		_add_box(st, Vector3(float(px), 0.88, 2.44), Vector3(0.46, 1.46, 0.46))
 	return _commit_mesh(st)
 
 func _make_fluted_chute() -> ArrayMesh:
@@ -548,15 +570,16 @@ func _make_fluted_chute() -> ArrayMesh:
 	for sz in [-1.0, 1.0]:
 		var sign_z: float = float(sz)
 		var wall_basis := Basis(Vector3.RIGHT, sign_z * 0.42)
-		_add_oriented_box(st, Vector3(0.0, 1.05, sign_z * 2.75), wall_basis, Vector3(20.0, 2.9, 0.7))
-		_add_box(st, Vector3(0.0, 2.38, sign_z * 3.45), Vector3(20.0, 0.48, 0.72))
+		# Inset wall & rim lengths from floor (19.84 & 19.68 vs 20.0) so end caps never Z-fight!
+		_add_oriented_box(st, Vector3(0.0, 1.05, sign_z * 2.75), wall_basis, Vector3(19.84, 2.9, 0.7))
+		_add_box(st, Vector3(0.0, 2.40, sign_z * 3.45), Vector3(19.68, 0.48, 0.74))
 	for i in 5:
 		var rx := -8.0 + float(i) * 4.0
-		_add_box(st, Vector3(rx, -0.85, 0.0), Vector3(0.85, 0.95, 6.2))
+		_add_box(st, Vector3(rx, -0.92, 0.0), Vector3(0.86, 0.92, 6.2))
 		for sz in [-1.0, 1.0]:
 			var sign_z: float = float(sz)
 			var rbasis := Basis(Vector3.RIGHT, sign_z * 0.42)
-			_add_oriented_box(st, Vector3(rx, 1.0, sign_z * 3.18), rbasis, Vector3(0.85, 3.3, 0.85))
+			_add_oriented_box(st, Vector3(rx, 1.02, sign_z * 3.18), rbasis, Vector3(0.96, 3.35, 0.92))
 	return _commit_mesh(st)
 
 func _make_twisted_root_arch() -> ArrayMesh:
