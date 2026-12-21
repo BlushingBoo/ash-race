@@ -20,6 +20,7 @@ var _checkpoint_dwell: Dictionary = {}
 var _pickups: Array[Node3D] = []
 var _validated_pickup_positions: Array[Vector3] = []
 var _ground_props: Array[Node3D] = []
+var _ground_braziers: Array[Node3D] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var checkpoint_reached_index: int = -1
 var deepest_checkpoint_depth: float = 0.0
@@ -74,6 +75,7 @@ func build(p_layout: Dictionary) -> void:
 	_pickups.clear()
 	_validated_pickup_positions.clear()
 	_ground_props.clear()
+	_ground_braziers.clear()
 	_centipedes.clear()
 	_centipede_monitors.clear()
 	checkpoint_reached_index = -1
@@ -144,6 +146,7 @@ func _post_physics_setup() -> void:
 	if not is_inside_tree():
 		return
 	_ground_surface_props()
+	_ground_brazier_pillars()
 	_snap_centipedes_to_surface()
 	# Prevent WorldEnvironment's 250m depth snap from fighting our 60-second timed fade.
 	if _world_env and _world_env.get("_all_dirlights_in_level") is Array:
@@ -367,7 +370,9 @@ func _spawn_piece(piece: Dictionary) -> void:
 	if node != null and piece.has("light") and piece["light"] is Dictionary:
 		var blocks_l = _get_blocks()
 		if blocks_l != null:
-			blocks_l.attach_accent_light(node, piece["light"])
+			blocks_l.attach_grounded_brazier_light(node, piece["light"])
+	if node != null and path == "proc:brazier_pillar":
+		_ground_braziers.append(node)
 
 func _ground_surface_props() -> void:
 	var space := get_world_3d().direct_space_state
@@ -423,6 +428,58 @@ func _ground_surface_props() -> void:
 		prop.global_position = Vector3(pos.x, lowest_y - 0.10, pos.z)
 		kept.append(prop)
 	_ground_props = kept
+
+func _ground_brazier_pillars() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var kept: Array[Node3D] = []
+	for brazier in _ground_braziers:
+		if brazier == null or not is_instance_valid(brazier):
+			continue
+		var pos := brazier.global_position
+		# Keep biome accent braziers clear of checkpoint kilns so teal checkpoint beacons stay visually pure.
+		var near_cp := false
+		for entry in _checkpoint_entries:
+			if pos.distance_to(entry["kiln"]) < 16.0:
+				near_cp = true
+				break
+		if near_cp:
+			brazier.queue_free()
+			continue
+		var exclude: Array[RID] = []
+		_collect_rids(brazier, exclude)
+		var rq := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 3.2, 0.0), pos + Vector3(0.0, -6.5, 0.0), 1)
+		rq.exclude = exclude
+		rq.hit_from_inside = false
+		var hit := space.intersect_ray(rq)
+		if hit.is_empty() or Vector3(hit["normal"]).y < 0.72:
+			brazier.queue_free()
+			continue
+		var hit_pos: Vector3 = hit["position"]
+		# Verify open air directly above the fire bowl (never embedded inside a wall/ceiling)
+		var pq := PhysicsPointQueryParameters3D.new()
+		pq.position = hit_pos + Vector3(0.0, 2.3, 0.0)
+		pq.collision_mask = 1
+		pq.exclude = exclude
+		if not space.intersect_point(pq, 1).is_empty():
+			brazier.queue_free()
+			continue
+		# Verify solid footprint support around the base so the pedestal never overhangs empty air
+		var edge_hits := 0
+		for off in [Vector3(0.9, 0.0, 0.0), Vector3(-0.9, 0.0, 0.0), Vector3(0.0, 0.0, 0.9), Vector3(0.0, 0.0, -0.9)]:
+			var erq := PhysicsRayQueryParameters3D.create(hit_pos + off + Vector3(0.0, 1.4, 0.0), hit_pos + off + Vector3(0.0, -1.6, 0.0), 1)
+			erq.exclude = exclude
+			erq.hit_from_inside = false
+			var ehit := space.intersect_ray(erq)
+			if not ehit.is_empty() and Vector3(ehit["normal"]).y >= 0.65:
+				edge_hits += 1
+		if edge_hits < 3:
+			brazier.queue_free()
+			continue
+		brazier.global_position = Vector3(hit_pos.x, hit_pos.y, hit_pos.z)
+		kept.append(brazier)
+	_ground_braziers = kept
 
 func _spawn_pickup(pos: Vector3) -> void:
 	var packed := _load_packed("res://Treasure_Pickup.tscn")

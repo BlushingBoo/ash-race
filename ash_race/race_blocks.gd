@@ -1,40 +1,41 @@
 extends RefCounted
 
-# Procedural archetype blocks, biome triplanar materials (custom pixel-art + native textures),
-# and tasteful non-teal block accent lights for Ash Race.
+# Procedural archetype blocks, LUT-calibrated matte triplanar materials matching Idols of Ash's
+# exact 256px @ 0.07-0.095 texel density (~18-23 px/m), and physically grounded non-teal braziers.
 
-const TEX_SIZE := 128
+const TEX_SIZE := 256
 
 static var _tex_cache: Dictionary = {}
 static var _mat_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
 static var _shape_cache: Dictionary = {}
-static var _fixture_mesh: Mesh = null
-static var _core_mesh: Mesh = null
-static var _fixture_mat: StandardMaterial3D = null
+static var _brazier_bowl_mesh: Mesh = null
+static var _brazier_coal_mesh: Mesh = null
+static var _brazier_iron_mat: StandardMaterial3D = null
 
+# All native textures are 256x256. Calibrated to Wall_04 (scale=0.07, eff_lum=0.429) and
+# Wall_05/Rock_02 (scale=0.07, eff_lum=0.326), with roughness=1.0, metallic=0.0.
 const NATIVE_TEX_SPECS := {
-	"native_metal": {"path": "res://Art/Textures/Metal.png", "scale": 0.24, "tint": Color(0.76, 0.75, 0.73), "rough": 0.68, "metal": 0.32},
-	"native_wood_mossy": {"path": "res://Art/Textures/Wood_Mossy.png", "scale": 0.24, "tint": Color(0.95, 0.96, 0.92), "rough": 0.90, "metal": 0.0},
-	"native_white_plank": {"path": "res://Art/Textures/WhiteWoodPlank_01.png", "scale": 0.26, "tint": Color(0.84, 0.82, 0.78), "rough": 0.86, "metal": 0.0},
-	"native_rock_mossy": {"path": "res://Art/Textures/Rock_Mossy_01.png", "scale": 0.18, "tint": Color(0.92, 0.93, 0.89), "rough": 0.94, "metal": 0.0},
-	"native_tiles": {"path": "res://Art/Textures/Tiles_01.png", "scale": 0.25, "tint": Color(0.82, 0.81, 0.78), "rough": 0.82, "metal": 0.0},
-	"native_bark": {"path": "res://Art/Textures/Bark_01.png", "scale": 0.22, "tint": Color(0.92, 0.89, 0.84), "rough": 0.94, "metal": 0.0},
-	"native_gravel": {"path": "res://Art/Textures/Gravel_02.png", "scale": 0.20, "tint": Color(0.88, 0.86, 0.83), "rough": 0.95, "metal": 0.0},
-	"native_dirt": {"path": "res://Art/Textures/Dirt_Dried_01.png", "scale": 0.20, "tint": Color(0.94, 0.90, 0.84), "rough": 0.94, "metal": 0.0},
-	"native_dungeon_wall": {"path": "res://Art/Textures/Dungeon_Wall_02.png", "scale": 0.22, "tint": Color(1.0, 1.0, 0.98), "rough": 0.92, "metal": 0.0},
-	"native_shell": {"path": "res://Art/Textures/Shell_Colorized.png", "scale": 0.24, "tint": Color(0.88, 0.86, 0.82), "rough": 0.86, "metal": 0.0},
-	"native_wall_04": {"path": "res://Art/Textures/Wall_04.png", "scale": 0.22, "tint": Color(0.82, 0.81, 0.79), "rough": 0.88, "metal": 0.0},
-	"native_carpet": {"path": "res://Art/Textures/Carpet_01.png", "scale": 0.28, "tint": Color(0.84, 0.76, 0.70), "rough": 0.95, "metal": 0.0},
+	"native_wall_04": {"path": "res://Art/Textures/Wall_04.png", "scale": 0.070, "tint": Color(0.75, 0.75, 0.74)},
+	"native_wall_05": {"path": "res://Art/Textures/Wall_05.png", "scale": 0.070, "tint": Color(0.57, 0.57, 0.57)},
+	"native_rock": {"path": "res://Art/Textures/Rock.png", "scale": 0.085, "tint": Color(0.84, 0.83, 0.80)},
+	"native_rock_mossy": {"path": "res://Art/Textures/Rock_Mossy_01.png", "scale": 0.080, "tint": Color(0.72, 0.75, 0.70)},
+	"native_dungeon_wall": {"path": "res://Art/Textures/Dungeon_Wall_02.png", "scale": 0.085, "tint": Color(1.0, 0.99, 0.96)},
+	"native_dirt": {"path": "res://Art/Textures/Dirt_Dried_01.png", "scale": 0.080, "tint": Color(0.86, 0.80, 0.70)},
+	"native_tiles": {"path": "res://Art/Textures/Tiles_01.png", "scale": 0.085, "tint": Color(0.68, 0.67, 0.64)},
+	"native_white_plank": {"path": "res://Art/Textures/WhiteWoodPlank_01.png", "scale": 0.095, "tint": Color(0.58, 0.55, 0.50)},
+	"native_bark": {"path": "res://Art/Textures/Bark_01.png", "scale": 0.095, "tint": Color(0.68, 0.64, 0.58)},
+	"native_wood_dark": {"path": "res://Art/Textures/Wood_Colorized.png", "scale": 0.092, "tint": Color(1.0, 0.96, 0.90)},
 }
 
+# 6 custom 256x256 organic seamless multi-octave textures calibrated to ~19-22 texels/m & eff_lum 0.25-0.39.
 const CUSTOM_MAT_SPECS := {
-	"basalt_hex": {"scale": 0.19, "rough": 0.92, "metal": 0.06},
-	"iron_rivet": {"scale": 0.26, "rough": 0.64, "metal": 0.36},
-	"carved_sandstone": {"scale": 0.22, "rough": 0.90, "metal": 0.0},
-	"moss_ashlar": {"scale": 0.22, "rough": 0.92, "metal": 0.0},
-	"timber_scaffold": {"scale": 0.25, "rough": 0.88, "metal": 0.04},
-	"sanctum_glyph": {"scale": 0.22, "rough": 0.82, "metal": 0.02},
+	"basalt_hex": {"scale": 0.075},
+	"iron_rivet": {"scale": 0.085},
+	"carved_sandstone": {"scale": 0.078},
+	"moss_ashlar": {"scale": 0.078},
+	"timber_scaffold": {"scale": 0.088},
+	"sanctum_glyph": {"scale": 0.075},
 }
 
 const ALL_BLOCK_TYPES := [
@@ -50,6 +51,7 @@ const ALL_BLOCK_TYPES := [
 	"twisted_root_arch",
 	"fractured_slab",
 	"spiral_stair_tier",
+	"brazier_pillar",
 ]
 
 func get_material(mat_id: String) -> StandardMaterial3D:
@@ -61,16 +63,16 @@ func get_material(mat_id: String) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
-	mat.uv1_triplanar_sharpness = 2.0
+	mat.uv1_triplanar_sharpness = 1.6
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.roughness = 1.0
+	mat.metallic = 0.0
 
 	if CUSTOM_MAT_SPECS.has(mat_id):
 		var spec: Dictionary = CUSTOM_MAT_SPECS[mat_id]
 		var sc: float = float(spec["scale"])
 		mat.albedo_texture = _get_custom_texture(mat_id)
 		mat.uv1_scale = Vector3(sc, sc, sc)
-		mat.roughness = float(spec["rough"])
-		mat.metallic = float(spec["metal"])
 		_mat_cache[mat_id] = mat
 		return mat
 
@@ -82,8 +84,6 @@ func get_material(mat_id: String) -> StandardMaterial3D:
 		var sc: float = float(spec["scale"])
 		mat.uv1_scale = Vector3(sc, sc, sc)
 		mat.albedo_color = spec["tint"]
-		mat.roughness = float(spec["rough"])
-		mat.metallic = float(spec["metal"])
 		_mat_cache[mat_id] = mat
 		return mat
 
@@ -121,81 +121,88 @@ func spawn_procedural(block_type: String, pos: Vector3, rot: Vector3, scale_vec:
 	root.scale = scale_vec
 	return root
 
-func attach_accent_light(parent: Node3D, light_spec: Dictionary) -> void:
+func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> void:
+	# ONLY called on physically grounded light-bearing blocks (proc:brazier_pillar & proc:iron_cage_ring).
+	# Seats a recessed glowing ember bed directly INSIDE the solid stone/iron fire dish — NEVER floating in air!
 	if parent == null or light_spec.is_empty():
 		return
-	var col: Color = light_spec.get("color", Color(1.0, 0.64, 0.24))
+	var btype := String(parent.get_meta("proc_block", ""))
+	if btype != "brazier_pillar" and btype != "iron_cage_ring":
+		return
+
+	var col: Color = light_spec.get("color", Color(1.0, 0.60, 0.22))
 	# Hard guard: keep teal/cyan strictly reserved for checkpoint kilns & Pyrelights!
 	if col.g > 0.45 and col.b > 0.45 and col.r < 0.35:
-		col = Color(1.0, 0.64, 0.24)
-	var energy: float = clampf(float(light_spec.get("energy", 2.4)), 0.6, 5.0)
-	var rng_m: float = clampf(float(light_spec.get("range", 18.0)), 6.0, 32.0)
-	var offset: Vector3 = light_spec.get("offset", Vector3(0.0, 1.8, 0.0))
+		col = Color(1.0, 0.60, 0.22)
+	var energy: float = clampf(float(light_spec.get("energy", 2.2)), 0.8, 3.8)
+	var rng_m: float = clampf(float(light_spec.get("range", 20.0)), 8.0, 28.0)
 
-	_ensure_fixture_assets()
+	_ensure_brazier_assets()
 
 	var holder := Node3D.new()
 	holder.name = "BiomeAccentLight"
-	holder.position = offset
+	if btype == "brazier_pillar":
+		# Seated flush inside the sculpted stone fire dish at top of brazier_pillar (y = +1.96).
+		holder.position = Vector3(0.0, 1.96, 0.0)
+	else:
+		# Seated flush directly ON TOP OF iron_cage_ring's solid chained central iron plinth (top y = +0.60).
+		holder.position = Vector3(0.0, 0.60, 0.0)
 	parent.add_child(holder)
 
-	# Undo parent non-uniform scale on the tiny lamp housing so the lantern/brazier stays crisp.
-	var pscale := parent.scale
-	var inv := Vector3(
-		1.0 / maxf(absf(pscale.x), 0.15),
-		1.0 / maxf(absf(pscale.y), 0.15),
-		1.0 / maxf(absf(pscale.z), 0.15)
-	)
-	holder.scale = inv
+	if btype == "iron_cage_ring":
+		# Solid dark-iron fire dish resting flush on the cage's central iron plinth.
+		var dish := MeshInstance3D.new()
+		dish.mesh = _brazier_bowl_mesh
+		dish.position = Vector3(0.0, 0.24, 0.0)
+		dish.material_override = _brazier_iron_mat
+		dish.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(dish)
 
-	var bracket := MeshInstance3D.new()
-	bracket.mesh = _fixture_mesh
-	bracket.material_override = _fixture_mat
-	bracket.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	holder.add_child(bracket)
-
-	var core := MeshInstance3D.new()
-	core.mesh = _core_mesh
-	core.position = Vector3(0.0, 0.22, 0.0)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Recessed matte glowing coal bed (kept below LUT clip threshold so it glows warm color, NOT clipped white!).
+	var coal := MeshInstance3D.new()
+	coal.mesh = _brazier_coal_mesh
+	coal.position = Vector3(0.0, 0.32 if btype == "iron_cage_ring" else 0.02, 0.0)
+	coal.scale = Vector3(1.15, 0.42, 1.15) if btype == "iron_cage_ring" else Vector3(0.88, 0.36, 0.88)
+	coal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var cmat := StandardMaterial3D.new()
 	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.albedo_color = Color(minf(col.r * 1.15, 1.0), minf(col.g * 1.15, 1.0), minf(col.b * 1.15, 1.0))
-	core.material_override = cmat
-	holder.add_child(core)
+	cmat.albedo_color = Color(col.r * 0.46, col.g * 0.46, col.b * 0.46)
+	coal.material_override = cmat
+	holder.add_child(coal)
 
 	var omni := OmniLight3D.new()
 	omni.light_color = col
 	omni.light_energy = energy
 	omni.omni_range = rng_m
-	omni.omni_attenuation = 1.25
+	omni.omni_attenuation = 1.3
 	omni.shadow_enabled = false
-	omni.position = Vector3(0.0, 0.45, 0.0)
+	omni.position = Vector3(0.0, 0.95 if btype == "iron_cage_ring" else 0.55, 0.0)
 	holder.add_child(omni)
 
-func _ensure_fixture_assets() -> void:
-	if _fixture_mesh != null:
+func _ensure_brazier_assets() -> void:
+	if _brazier_bowl_mesh != null:
 		return
-	var bowl := CylinderMesh.new()
-	bowl.top_radius = 0.44
-	bowl.bottom_radius = 0.22
-	bowl.height = 0.42
-	bowl.radial_segments = 6
-	bowl.rings = 1
-	_fixture_mesh = bowl
+	var dish := CylinderMesh.new()
+	dish.top_radius = 1.05
+	dish.bottom_radius = 0.72
+	dish.height = 0.48
+	dish.radial_segments = 8
+	dish.rings = 1
+	_brazier_bowl_mesh = dish
 
-	var ember := SphereMesh.new()
-	ember.radius = 0.28
-	ember.height = 0.46
-	ember.radial_segments = 6
-	ember.rings = 4
-	_core_mesh = ember
+	var coals := CylinderMesh.new()
+	coals.top_radius = 0.72
+	coals.bottom_radius = 0.58
+	coals.height = 0.38
+	coals.radial_segments = 8
+	coals.rings = 1
+	_brazier_coal_mesh = coals
 
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.18, 0.16, 0.15)
-	fmat.roughness = 0.85
-	fmat.metallic = 0.35
-	_fixture_mat = fmat
+	var imat := StandardMaterial3D.new()
+	imat.albedo_color = Color(0.16, 0.15, 0.14)
+	imat.roughness = 1.0
+	imat.metallic = 0.0
+	_brazier_iron_mat = imat
 
 func _build_block_instance(block_type: String, mat_id: String) -> Node3D:
 	var mesh := get_block_mesh(block_type)
@@ -226,20 +233,18 @@ func _default_mat_for(block_type: String) -> String:
 	match block_type:
 		"basalt_cluster":
 			return "basalt_hex"
-		"iron_truss", "iron_cage_ring":
+		"iron_truss", "iron_cage_ring", "fluted_chute":
 			return "iron_rivet"
 		"timber_balcony", "timber_catwalk":
 			return "timber_scaffold"
 		"stepped_ziggurat":
 			return "carved_sandstone"
-		"hollow_obelisk", "ribbed_vault_arch":
+		"hollow_obelisk", "ribbed_vault_arch", "brazier_pillar":
 			return "sanctum_glyph"
-		"fluted_chute":
-			return "native_metal"
 		"twisted_root_arch":
 			return "native_bark"
 		"fractured_slab":
-			return "native_dungeon_wall"
+			return "native_wall_05"
 		"spiral_stair_tier":
 			return "native_tiles"
 		_:
@@ -274,6 +279,8 @@ func get_block_mesh(block_type: String) -> ArrayMesh:
 			mesh = _make_fractured_slab()
 		"spiral_stair_tier":
 			mesh = _make_spiral_stair_tier()
+		"brazier_pillar":
+			mesh = _make_brazier_pillar()
 		_:
 			return null
 	_mesh_cache[block_type] = mesh
@@ -294,167 +301,185 @@ func get_block_shape(block_type: String) -> ConcavePolygonShape3D:
 	return shape
 
 # =============================================================================
-# DETERMINISTIC 128x128 TILEABLE PIXEL-ART TEXTURES (LUT-calibrated 0.22..0.48)
+# ORGANIC 256x256 SEAMLESS MULTI-OCTAVE PIXEL-ART TEXTURES
+# Exact 19-22 texels/m PSX pixelation & non-repetitive weathered tonal variation
 # =============================================================================
 
-func _hash2(x: int, y: int, seed_v: int) -> float:
+func _hash_u32(x: int, y: int, seed_v: int) -> float:
 	var n := (x * 374761393 + y * 668265263 + seed_v * 1442695041) & 0x7fffffff
 	n = (n ^ (n >> 13)) * 1274126177
 	n = n ^ (n >> 16)
 	return float(n & 0xffff) / 65535.0
 
+func _build_periodic_grid(period: int, seed_v: int) -> PackedFloat32Array:
+	var g := PackedFloat32Array()
+	g.resize(period * period)
+	for y in period:
+		var row := y * period
+		for x in period:
+			g[row + x] = _hash_u32(x, y, seed_v)
+	return g
+
+func _sample_periodic(grid: PackedFloat32Array, period: int, fx: float, fy: float) -> float:
+	var gx := fx * float(period)
+	var gy := fy * float(period)
+	var x0 := int(floor(gx))
+	var y0 := int(floor(gy))
+	var tx := gx - float(x0)
+	var ty := gy - float(y0)
+	tx = tx * tx * (3.0 - 2.0 * tx)
+	ty = ty * ty * (3.0 - 2.0 * ty)
+	var mask := period - 1
+	var ix0 := x0 & mask
+	var iy0 := y0 & mask
+	var ix1 := (x0 + 1) & mask
+	var iy1 := (y0 + 1) & mask
+	var r0 := iy0 * period
+	var r1 := iy1 * period
+	var a := grid[r0 + ix0] + (grid[r0 + ix1] - grid[r0 + ix0]) * tx
+	var b := grid[r1 + ix0] + (grid[r1 + ix1] - grid[r1 + ix0]) * tx
+	return a + (b - a) * ty
+
 func _get_custom_texture(tex_id: String) -> ImageTexture:
 	if _tex_cache.has(tex_id):
 		return _tex_cache[tex_id]
+
+	var seed_base := 17
+	match tex_id:
+		"basalt_hex": seed_base = 101
+		"iron_rivet": seed_base = 211
+		"carved_sandstone": seed_base = 307
+		"moss_ashlar": seed_base = 409
+		"timber_scaffold": seed_base = 503
+		_: seed_base = 613
+
+	# Precompute 4 seamless periodic noise octaves (4x4, 8x8, 16x16, 32x32) for organic non-repeating look.
+	var g4 := _build_periodic_grid(4, seed_base)
+	var g8 := _build_periodic_grid(8, seed_base + 19)
+	var g16 := _build_periodic_grid(16, seed_base + 43)
+	var g32 := _build_periodic_grid(32, seed_base + 71)
+	var gw := _build_periodic_grid(8, seed_base + 97)
+
 	var buf := PackedByteArray()
 	buf.resize(TEX_SIZE * TEX_SIZE * 3)
+	var inv_sz := 1.0 / float(TEX_SIZE)
 	var idx := 0
+
 	for y in TEX_SIZE:
+		var fy := float(y) * inv_sz
 		for x in TEX_SIZE:
-			var c: Color
+			var fx := float(x) * inv_sz
+			var n4 := _sample_periodic(g4, 4, fx, fy)
+			var n8 := _sample_periodic(g8, 8, fx, fy)
+			var n16 := _sample_periodic(g16, 16, fx, fy)
+			var n32 := _sample_periodic(g32, 32, fx, fy)
+			var grain := _hash_u32(x, y, seed_base + 131)
+			var fbm := n4 * 0.40 + n8 * 0.28 + n16 * 0.18 + n32 * 0.09 + grain * 0.05
+
+			var r := 0.30
+			var g := 0.30
+			var b := 0.27
+
 			match tex_id:
 				"basalt_hex":
-					c = _px_basalt_hex(x, y)
+					# Dark fractured volcanic basalt with noise-warped vertical rock fissures & dusty ash highlights.
+					var warp := (_sample_periodic(gw, 8, fx, fy) - 0.5) * 0.09
+					var col_u := fposmod((fx + warp) * 5.0, 1.0)
+					var crack := 1.0 if (col_u < 0.055 or col_u > 0.945) else 0.0
+					var h_u := fposmod((fy + n8 * 0.14) * 3.0, 1.0)
+					var h_crack := 1.0 if (h_u < 0.032 and n16 > 0.35) else 0.0
+					var v := 0.18 + fbm * 0.17
+					if crack > 0.5 or h_crack > 0.5:
+						v *= 0.42
+					elif col_u < 0.11:
+						v += 0.035
+					r = v * 0.98
+					g = v * 0.99
+					b = v * 1.02
+
 				"iron_rivet":
-					c = _px_iron_rivet(x, y)
+					# Matte forged dark iron with broad soot patches, subtle plate seams (only 2 per 12m tile), and muted rust.
+					var wx := (x + int(n8 * 4.0)) & 255
+					var wy := (y + int(n8 * 4.0)) & 255
+					var seam := (wx == 0 or wx == 1 or wx == 128 or wy == 0 or wy == 1 or wy == 128)
+					var v := 0.17 + fbm * 0.16
+					var rust := clampf((n8 * 0.65 + n16 * 0.35 - 0.54) * 2.4, 0.0, 1.0)
+					if seam:
+						v *= 0.45
+					r = v * 1.02 + rust * 0.075
+					g = v * 0.94 + rust * 0.032
+					b = v * 0.88 + rust * 0.010
+
 				"carved_sandstone":
-					c = _px_carved_sandstone(x, y)
+					# Warm wind-eroded ash sandstone with undulating geological strata & broad weathered patches.
+					var strata := sin((fy * 7.0 + n4 * 0.45 + n8 * 0.22) * TAU) * 0.038
+					var bed := sin((fy * 19.0 + n16 * 0.3) * TAU) * 0.016
+					var v := 0.28 + fbm * 0.19 + strata + bed
+					var crack_y := fposmod(fy * 4.0 + n8 * 0.08, 1.0)
+					if crack_y < 0.025 and n16 > 0.42:
+						v *= 0.62
+					r = v * 1.08
+					g = v * 0.97
+					b = v * 0.77
+
 				"moss_ashlar":
-					c = _px_moss_ashlar(x, y)
+					# Weathered dark catacomb stone with broad organic damp moss patches & sparse irregular fractures.
+					var v := 0.20 + fbm * 0.19
+					var fx_w := fx + (n8 - 0.5) * 0.06
+					var fy_w := fy + (n4 - 0.5) * 0.06
+					var fissure := absf(sin(fx_w * 3.0 * TAU) * sin(fy_w * 4.0 * TAU))
+					if fissure < 0.035 and n16 > 0.38:
+						v *= 0.48
+					var moss := clampf((n4 * 0.55 + n8 * 0.30 + n16 * 0.15 - 0.50) * 2.6, 0.0, 1.0)
+					r = lerpf(v * 0.98, v * 0.74, moss)
+					g = lerpf(v * 0.97, v * 0.96, moss)
+					b = lerpf(v * 0.87, v * 0.64, moss)
+
 				"timber_scaffold":
-					c = _px_timber_scaffold(x, y)
+					# Weathered charred rough-hewn timber planks with organic grain (NO repeating horizontal iron straps!).
+					var board_v := fposmod(fy * 6.0 + (n4 - 0.5) * 0.05, 1.0)
+					var board_id := int(floor(fy * 6.0)) & 7
+					var board_tone := _hash_u32(board_id, 7, seed_base) * 0.055
+					var wood_grain := _sample_periodic(g16, 16, fx * 0.25, fy * 1.5) * 0.075
+					var v := 0.20 + board_tone + fbm * 0.14 + wood_grain
+					if board_v < 0.045 or board_v > 0.955:
+						v *= 0.42
+					elif board_v < 0.10:
+						v += 0.025
+					r = v * 1.09
+					g = v * 0.94
+					b = v * 0.75
+
 				_:
-					c = _px_sanctum_glyph(x, y)
-			buf[idx] = clampi(int(c.r * 255.0), 0, 255)
-			buf[idx + 1] = clampi(int(c.g * 255.0), 0, 255)
-			buf[idx + 2] = clampi(int(c.b * 255.0), 0, 255)
+					# sanctum_glyph: pale warm-ash dressed cathedral limestone with subtle large-scale weathering.
+					var row := int(floor(fy * 4.0))
+					var bx := fposmod(fx * 3.0 + float(row % 2) * 0.5, 1.0)
+					var by := fposmod(fy * 4.0, 1.0)
+					var seam := (bx < 0.022 or by < 0.024) and n16 > 0.22
+					var v := 0.29 + fbm * 0.18
+					if seam:
+						v *= 0.58
+					elif bx < 0.05 or by < 0.05:
+						v += 0.022
+					r = v * 1.03
+					g = v * 1.01
+					b = v * 0.91
+
+			buf[idx] = clampi(int(r * 255.0), 0, 255)
+			buf[idx + 1] = clampi(int(g * 255.0), 0, 255)
+			buf[idx + 2] = clampi(int(b * 255.0), 0, 255)
 			idx += 3
+
 	var img := Image.create_from_data(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGB8, buf)
 	var tex := ImageTexture.create_from_image(img)
 	_tex_cache[tex_id] = tex
 	return tex
 
-func _px_basalt_hex(x: int, y: int) -> Color:
-	# Dark fractured basalt columns with vertical striations & subtle ash-grey fissures.
-	var col_w := 16
-	var col_id := (x / col_w) % 8
-	var local_x := x % col_w
-	var y_off := (col_id % 2) * 16
-	var local_y := (y + y_off) % 32
-	var seam := local_x == 0 or local_x == col_w - 1 or local_y == 0
-	var bevel := local_x == 1 or local_y == 1
-	var grain := _hash2(x >> 1, y >> 1, 11) * 0.065 + _hash2(x, y >> 2, 17) * 0.045
-	var base := 0.21 + float((col_id * 3) % 5) * 0.014 + grain
-	if seam:
-		base *= 0.45
-	elif bevel:
-		base += 0.045
-	# Occasional pale ash vein
-	if ((x * 3 + y) % 41 == 0) and _hash2(x >> 2, y >> 2, 23) > 0.72:
-		base += 0.09
-	return Color(base * 0.98, base * 0.99, base * 1.03)
-
-func _px_iron_rivet(x: int, y: int) -> Color:
-	# Dark riveted iron plates with weld seams & warm oxide rust speckles.
-	var px := x % 32
-	var py := y % 32
-	var plate_id := ((x / 32) * 7 + (y / 32) * 13) % 6
-	var seam := px == 0 or py == 0
-	var hi := px == 1 or py == 1
-	var rx := mini(absi(px - 4), absi(px - 28))
-	var ry := mini(absi(py - 4), absi(py - 28))
-	var is_rivet := (rx <= 1 and ry <= 1) and ((px <= 6 or px >= 26) and (py <= 6 or py >= 26))
-	var n := _hash2(x, y, 31) * 0.06 + _hash2(x >> 2, y >> 2, 37) * 0.05
-	var base := 0.22 + float(plate_id) * 0.010 + n
-	var rust := 0.0
-	if _hash2(x >> 2, y >> 2, 41) > 0.74:
-		rust = 0.075
-	if seam:
-		return Color(0.09, 0.08, 0.08)
-	if is_rivet:
-		return Color(0.36, 0.33, 0.30)
-	if hi:
-		base += 0.04
-	return Color(base + rust * 1.1, base * 0.92 + rust * 0.42, base * 0.88 + rust * 0.14)
-
-func _px_carved_sandstone(x: int, y: int) -> Color:
-	# Warm desert ochre sandstone courses with wind-eroded strata bands.
-	var course_h := 16
-	var row := y / course_h
-	var ly := y % course_h
-	var shift := (row % 2) * 16
-	var lx := (x + shift) % 32
-	var mortar := ly == 0 or lx == 0
-	var strata := sin(float(y) * 0.35 + float((x >> 2) % 4) * 0.4) * 0.025
-	var speck := _hash2(x, y, 53) * 0.06 + _hash2(x >> 2, y >> 1, 59) * 0.04
-	var block_var := _hash2((x + shift) / 32, row, 61) * 0.055
-	var v := 0.36 + block_var + strata + speck
-	if mortar:
-		v *= 0.56
-	elif ly == 1:
-		v += 0.035
-	return Color(v * 1.12, v * 0.96, v * 0.72)
-
-func _px_moss_ashlar(x: int, y: int) -> Color:
-	# Ancient weathered catacomb ashlar blocks with damp dark moss along cracks & ledges.
-	var row := y / 16
-	var ly := y % 16
-	var shift := (row % 2) * 12
-	var lx := (x + shift) % 24
-	var seam := ly == 0 or lx == 0
-	var stone_var := _hash2((x + shift) / 24, row, 71) * 0.07
-	var n := _hash2(x, y, 73) * 0.055
-	var v := 0.25 + stone_var + n
-	var moss_noise := _hash2(x >> 2, y >> 2, 79)
-	var mossy := (ly <= 2 or seam) and moss_noise > 0.46
-	if seam:
-		return Color(0.11, 0.14, 0.10) if mossy else Color(0.10, 0.10, 0.09)
-	if mossy:
-		return Color(0.19 + n * 0.4, 0.28 + n * 0.7, 0.15 + n * 0.3)
-	return Color(v * 0.96, v * 0.99, v * 0.89)
-
-func _px_timber_scaffold(x: int, y: int) -> Color:
-	# Charred heavy scaffold planks with horizontal wood grain & dark iron binding bands.
-	var plank_h := 16
-	var plank_id := y / plank_h
-	var py := y % plank_h
-	var grain := _hash2(x >> 3, y, 83) * 0.06 + _hash2(x, y, 89) * 0.03
-	var seam := py == 0
-	var is_band := (x % 64) >= 2 and (x % 64) <= 6
-	if is_band:
-		var bolt := py == 8 and (x % 64) == 4
-		return Color(0.34, 0.31, 0.28) if bolt else Color(0.15, 0.14, 0.13)
-	var v := 0.24 + float(plank_id % 3) * 0.024 + grain
-	if seam:
-		v *= 0.42
-	elif py == 1:
-		v += 0.03
-	return Color(v * 1.15, v * 0.94, v * 0.72)
-
-func _px_sanctum_glyph(x: int, y: int) -> Color:
-	# Pale bone-ash dressed temple stone with recessed geometric cloister framing borders.
-	var bx := x % 32
-	var by := y % 32
-	var outer := bx == 0 or by == 0
-	var inner := ((bx == 4 or bx == 28) and by >= 4 and by <= 28) or ((by == 4 or by == 28) and bx >= 4 and bx <= 28)
-	var glyph := ((bx == 16 and by >= 9 and by <= 23) or (by == 16 and bx >= 9 and bx <= 23)) and ((x / 32 + y / 32) % 2 == 0)
-	var n := _hash2(x, y, 97) * 0.045 + _hash2(x >> 2, y >> 2, 101) * 0.03
-	var tile_v := _hash2(x / 32, y / 32, 103) * 0.04
-	var v := 0.41 + tile_v + n
-	if outer:
-		v *= 0.52
-	elif inner or glyph:
-		v *= 0.74
-	elif bx == 1 or by == 1:
-		v += 0.035
-	return Color(v * 1.04, v * 1.01, v * 0.91)
-
 # =============================================================================
-# LOW-LEVEL OUTWARD-FACING MESH PRIMITIVES
+# LOW-LEVEL OUTWARD-FACING WATERTIGHT MESH PRIMITIVES
 # =============================================================================
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outward_hint: Vector3) -> void:
-	# Godot 4 SurfaceTool front-face normal is (c - a).cross(b - a). Enforce outward orientation!
 	var n := (c - a).cross(b - a)
 	if n.length_squared() < 1e-10:
 		return
@@ -546,11 +571,10 @@ func _commit_mesh(st: SurfaceTool) -> ArrayMesh:
 	return st.commit()
 
 # =============================================================================
-# 12 BESPOKE PROCEDURAL ARCHETYPE BLOCKS
+# 13 WATERTIGHT PROCEDURAL ARCHETYPE BLOCKS
 # =============================================================================
 
 func _make_basalt_cluster() -> ArrayMesh:
-	# 7 staggered hexagonal basalt columns with flat climbable tops (center top at y = 0.0, base at y = -12.0).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_add_prism(st, Vector3(0.0, -12.0, 0.0), 3.3, 3.0, 12.0, 6, 0.25)
@@ -570,17 +594,14 @@ func _make_basalt_cluster() -> ArrayMesh:
 	return _commit_mesh(st)
 
 func _make_iron_truss() -> ArrayMesh:
-	# Open riveted dark-iron lattice girder along X (-10..+10), top walkable rails at y = +1.5.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half_l := 10.0
 	var hw := 1.45
 	var hh := 1.35
-	# 4 longitudinal main chords
 	for sy in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			_add_box(st, Vector3(0.0, sy * hh, sz * hw), Vector3(half_l * 2.0, 0.36, 0.36))
-	# 6 vertical frames + top catwalk tie-plates + side X-bracing
+			_add_box(st, Vector3(0.0, float(sy) * hh, float(sz) * hw), Vector3(half_l * 2.0, 0.36, 0.36))
 	var bays := 5
 	var step := (half_l * 2.0) / float(bays)
 	for i in range(bays + 1):
@@ -591,9 +612,7 @@ func _make_iron_truss() -> ArrayMesh:
 		_add_box(st, Vector3(x, -hh, 0.0), Vector3(0.36, 0.26, hw * 2.05))
 		if i < bays:
 			var nx := x + step
-			# Top central walkway runner plank so climbers have clean footing on top of the truss
 			_add_box(st, Vector3((x + nx) * 0.5, hh + 0.08, 0.0), Vector3(step * 0.92, 0.18, hw * 1.45))
-			# Side diagonal bracing
 			for sz in [-1.0, 1.0]:
 				var z: float = float(sz) * hw
 				_add_beam(st, Vector3(x, -hh, z), Vector3(nx, hh, z), 0.22, 0.24)
@@ -601,7 +620,7 @@ func _make_iron_truss() -> ArrayMesh:
 	return _commit_mesh(st)
 
 func _make_iron_cage_ring() -> ArrayMesh:
-	# Octagonal hanging iron cage shaft ring (height 14m, y = -7..+7, radius 6.5m).
+	# Octagonal hanging iron cage shaft ring with solid chained central brazier plinth (top at y = +0.60).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var r := 6.5
@@ -611,52 +630,44 @@ func _make_iron_cage_ring() -> ArrayMesh:
 		var a1 := TAU * float(i + 1) / float(sides)
 		var p0 := Vector3(cos(a0) * r, 0.0, sin(a0) * r)
 		var p1 := Vector3(cos(a1) * r, 0.0, sin(a1) * r)
-		# Top, middle, and bottom walkable octagonal ring beams
 		_add_beam(st, p0 + Vector3(0.0, 6.6, 0.0), p1 + Vector3(0.0, 6.6, 0.0), 1.35, 0.85)
 		_add_beam(st, p0, p1, 1.15, 0.72)
 		_add_beam(st, p0 + Vector3(0.0, -6.6, 0.0), p1 + Vector3(0.0, -6.6, 0.0), 1.35, 0.85)
-		# Vertical corner iron cage stanchions
 		_add_box(st, p0, Vector3(0.75, 14.0, 0.75))
-		# Diagonal corner brace on alternating faces
 		if i % 2 == 0:
 			_add_beam(st, p0 + Vector3(0.0, -6.4, 0.0), p1 + Vector3(0.0, 6.4, 0.0), 0.36, 0.36)
-	# Two interior perpendicular cross-beams at mid-height + central plinth for optional brazier
+	# Cross-beams, central brazier plinth (top at y = +0.60), and 4 diagonal hanger chains to the upper ring!
 	_add_beam(st, Vector3(-r, 0.0, 0.0), Vector3(r, 0.0, 0.0), 1.1, 0.65)
 	_add_beam(st, Vector3(0.0, 0.0, -r), Vector3(0.0, 0.0, r), 1.1, 0.65)
-	_add_box(st, Vector3(0.0, 0.15, 0.0), Vector3(2.4, 0.9, 2.4))
+	_add_box(st, Vector3(0.0, 0.15, 0.0), Vector3(2.5, 0.9, 2.5))
+	for i in 4:
+		var ca := float(i) * (PI * 0.5) + PI * 0.25
+		_add_beam(st, Vector3(cos(ca) * 1.1, 0.55, sin(ca) * 1.1), Vector3(cos(ca) * r, 6.5, sin(ca) * r), 0.32, 0.32)
 	return _commit_mesh(st)
 
 func _make_timber_balcony() -> ArrayMesh:
-	# Cantilevered strut-braced balcony deck extending along +Z (0..12m), width 9m along X, top flush at y = 0.0.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Wall anchor header plate
 	_add_box(st, Vector3(0.0, -2.6, 0.3), Vector3(9.8, 6.8, 1.6))
-	# Main thick deck platform (top at y = 0.0)
 	_add_box(st, Vector3(0.0, -0.55, 6.0), Vector3(9.2, 1.1, 12.0))
-	# 4 longitudinal protruding timber joists beneath the deck
 	for jx in [-3.8, -1.3, 1.3, 3.8]:
-		_add_box(st, Vector3(jx, -1.45, 6.4), Vector3(0.65, 0.85, 13.0))
-	# 2 heavy diagonal under-struts transferring load back to the cliff wall
+		_add_box(st, Vector3(float(jx), -1.45, 6.4), Vector3(0.65, 0.85, 13.0))
 	for sx in [-3.5, 3.5]:
-		_add_beam(st, Vector3(sx, -6.2, 0.6), Vector3(sx, -1.1, 10.6), 0.78, 0.82)
-	# Front & side low crenellated parapet posts + front beam curb (easy to hop over, unmistakable balcony silhouette)
+		_add_beam(st, Vector3(float(sx), -6.2, 0.6), Vector3(float(sx), -1.1, 10.6), 0.78, 0.82)
 	_add_box(st, Vector3(0.0, 0.32, 11.65), Vector3(9.2, 0.64, 0.7))
 	for px in [-4.2, -1.5, 1.5, 4.2]:
-		_add_box(st, Vector3(px, 0.95, 11.65), Vector3(0.75, 1.4, 0.75))
+		_add_box(st, Vector3(float(px), 0.95, 11.65), Vector3(0.75, 1.4, 0.75))
 	for pz in [3.5, 7.6]:
-		_add_box(st, Vector3(-4.2, 0.75, pz), Vector3(0.7, 1.2, 0.7))
-		_add_box(st, Vector3(4.2, 0.75, pz), Vector3(0.7, 1.2, 0.7))
+		_add_box(st, Vector3(-4.2, 0.75, float(pz)), Vector3(0.7, 1.2, 0.7))
+		_add_box(st, Vector3(4.2, 0.75, float(pz)), Vector3(0.7, 1.2, 0.7))
 	return _commit_mesh(st)
 
 func _make_stepped_ziggurat() -> ArrayMesh:
-	# 3-tier monumental carved sandstone ziggurat altar plinth (base 18x18 at y=-8.0, top 10x10 at y=0.0).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_add_box(st, Vector3(0.0, -6.7, 0.0), Vector3(18.0, 2.6, 18.0))
 	_add_box(st, Vector3(0.0, -4.0, 0.0), Vector3(14.2, 2.8, 14.2))
 	_add_box(st, Vector3(0.0, -1.3, 0.0), Vector3(10.4, 2.6, 10.4))
-	# 4 cardinal stepped ceremonial stairways climbing the ziggurat flanks
 	for dir in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
 		var is_x := absf(dir.x) > 0.5
 		for s in 5:
@@ -664,28 +675,20 @@ func _make_stepped_ziggurat() -> ArrayMesh:
 			var dist := 9.2 - float(s) * 0.95
 			var sz := Vector3(1.6, 1.45, 3.6) if is_x else Vector3(3.6, 1.45, 1.6)
 			_add_box(st, dir * dist + Vector3(0.0, sy, 0.0), sz)
-	# 4 corner sanctuary pedestals atop the upper rim
 	for cx in [-4.5, 4.5]:
 		for cz in [-4.5, 4.5]:
-			_add_box(st, Vector3(cx, 0.65, cz), Vector3(1.4, 1.3, 1.4))
+			_add_box(st, Vector3(float(cx), 0.65, float(cz)), Vector3(1.4, 1.3, 1.4))
 	return _commit_mesh(st)
 
 func _make_hollow_obelisk() -> ArrayMesh:
-	# Tapered fluted octagonal monolith obelisk (base y=-18.0..+4.0) with climbable mid-collar & broken crown.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Heavy stepped plinth base
 	_add_prism(st, Vector3(0.0, -18.0, 0.0), 5.0, 4.4, 3.5, 8, PI / 8.0)
-	# Lower tapered shaft
 	_add_prism(st, Vector3(0.0, -14.5, 0.0), 4.0, 3.1, 9.5, 8, PI / 8.0)
-	# Projecting mid-shaft climbable collar ring
 	_add_prism(st, Vector3(0.0, -5.0, 0.0), 4.1, 3.9, 1.8, 8, PI / 8.0)
-	# Upper tapered shaft
 	_add_prism(st, Vector3(0.0, -3.2, 0.0), 3.0, 2.2, 5.8, 8, PI / 8.0)
-	# Asymmetric stepped broken crown (flat landing shelf at y = +2.6 + broken fang at +4.4)
 	_add_box(st, Vector3(-0.7, 3.4, 0.2), Vector3(2.2, 1.9, 2.6))
 	_add_box(st, Vector3(0.9, 2.9, -0.5), Vector3(1.8, 1.0, 2.0))
-	# 4 vertical projecting stone buttress ribs along the shaft
 	for i in 4:
 		var a := float(i) * (PI * 0.5)
 		var rib_pos := Vector3(cos(a) * 3.5, -8.5, sin(a) * 3.5)
@@ -694,16 +697,13 @@ func _make_hollow_obelisk() -> ArrayMesh:
 	return _commit_mesh(st)
 
 func _make_ribbed_vault_arch() -> ArrayMesh:
-	# Gothic pointed ribbed vault arch spanning along Z (-5..+5), height 10.5m, thickness 3.0m along X.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for sz in [-1.0, 1.0]:
 		var z: float = float(sz) * 4.5
-		# Plinth base + fluted pier + capital block
 		_add_box(st, Vector3(0.0, 0.7, z), Vector3(3.4, 1.4, 2.4))
 		_add_box(st, Vector3(0.0, 3.4, z), Vector3(2.6, 4.4, 1.8))
 		_add_box(st, Vector3(0.0, 5.8, z), Vector3(3.2, 0.75, 2.3))
-	# Pointed arch voussoir ribs rising from z = ±4.5, y = 6.0 to keystone crown (0, 10.4)
 	var half_pts := [
 		Vector3(0.0, 5.9, 4.5),
 		Vector3(0.0, 7.6, 3.85),
@@ -712,61 +712,52 @@ func _make_ribbed_vault_arch() -> ArrayMesh:
 		Vector3(0.0, 10.5, 0.0),
 	]
 	for sz in [-1.0, 1.0]:
+		var sign_z: float = float(sz)
 		for i in range(half_pts.size() - 1):
 			var p0: Vector3 = half_pts[i]
 			var p1: Vector3 = half_pts[i + 1]
-			var a := Vector3(0.0, p0.y, p0.z * sz)
-			var b := Vector3(0.0, p1.y, p1.z * sz)
+			var a := Vector3(0.0, p0.y, p0.z * sign_z)
+			var b := Vector3(0.0, p1.y, p1.z * sign_z)
 			_add_beam(st, a, b, 1.45, 2.4)
-			# Projecting outer Gothic rib molding
 			_add_beam(st, a + Vector3(0.0, 0.45, 0.0), b + Vector3(0.0, 0.45, 0.0), 0.75, 3.1)
-	# Heavy sculpted keystone crown
 	_add_box(st, Vector3(0.0, 10.55, 0.0), Vector3(3.3, 1.5, 1.6))
 	return _commit_mesh(st)
 
 func _make_timber_catwalk() -> ArrayMesh:
-	# Planked scaffolding walkway along X (-10..+10), width 5.2m along Z, top flush at y = 0.0.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Twin heavy longitudinal stringers underneath
 	_add_box(st, Vector3(0.0, -0.75, -1.85), Vector3(20.0, 0.9, 0.75))
 	_add_box(st, Vector3(0.0, -0.75, 1.85), Vector3(20.0, 0.9, 0.75))
-	# 10 chunky transverse walkway planks with subtle relief
 	for i in 10:
 		var px := -9.0 + float(i) * 2.0
 		var y_jit := 0.03 if (i % 2 == 0) else -0.02
 		_add_box(st, Vector3(px, -0.22 + y_jit, 0.0), Vector3(1.86, 0.44, 5.2))
-	# Raised side safety curbs & periodic scaffold posts
 	_add_box(st, Vector3(0.0, 0.24, -2.42), Vector3(20.0, 0.48, 0.38))
 	_add_box(st, Vector3(0.0, 0.24, 2.42), Vector3(20.0, 0.48, 0.38))
 	for px in [-8.5, -2.8, 2.8, 8.5]:
-		_add_box(st, Vector3(px, 0.85, -2.42), Vector3(0.45, 1.45, 0.45))
-		_add_box(st, Vector3(px, 0.85, 2.42), Vector3(0.45, 1.45, 0.45))
+		_add_box(st, Vector3(float(px), 0.85, -2.42), Vector3(0.45, 1.45, 0.45))
+		_add_box(st, Vector3(float(px), 0.85, 2.42), Vector3(0.45, 1.45, 0.45))
 	return _commit_mesh(st)
 
 func _make_fluted_chute() -> ArrayMesh:
-	# Ribbed iron-and-stone U-trough slide chute along X (-10..+10), inner floor at y = 0.0, flared walls to y = +2.4.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Solid bottom trough floor
 	_add_box(st, Vector3(0.0, -0.45, 0.0), Vector3(20.0, 0.9, 4.4))
-	# Flared left & right angled chute walls
 	for sz in [-1.0, 1.0]:
-		var wall_basis := Basis(Vector3.RIGHT, sz * 0.42)
-		_add_oriented_box(st, Vector3(0.0, 1.05, sz * 2.75), wall_basis, Vector3(20.0, 2.9, 0.7))
-		# Top rolled lip rail
-		_add_box(st, Vector3(0.0, 2.38, sz * 3.45), Vector3(20.0, 0.48, 0.72))
-	# 5 heavy external structural hoop ribs gripping the U-trough
+		var sign_z: float = float(sz)
+		var wall_basis := Basis(Vector3.RIGHT, sign_z * 0.42)
+		_add_oriented_box(st, Vector3(0.0, 1.05, sign_z * 2.75), wall_basis, Vector3(20.0, 2.9, 0.7))
+		_add_box(st, Vector3(0.0, 2.38, sign_z * 3.45), Vector3(20.0, 0.48, 0.72))
 	for i in 5:
 		var rx := -8.0 + float(i) * 4.0
 		_add_box(st, Vector3(rx, -0.85, 0.0), Vector3(0.85, 0.95, 6.2))
 		for sz in [-1.0, 1.0]:
-			var rbasis := Basis(Vector3.RIGHT, sz * 0.42)
-			_add_oriented_box(st, Vector3(rx, 1.0, sz * 3.18), rbasis, Vector3(0.85, 3.3, 0.85))
+			var sign_z: float = float(sz)
+			var rbasis := Basis(Vector3.RIGHT, sign_z * 0.42)
+			_add_oriented_box(st, Vector3(rx, 1.0, sign_z * 3.18), rbasis, Vector3(0.85, 3.3, 0.85))
 	return _commit_mesh(st)
 
 func _make_twisted_root_arch() -> ArrayMesh:
-	# Low-poly faceted organic gnarled bark arch spanning along Z (-8..+8), rising to y = +7.5.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spine := [
@@ -784,7 +775,6 @@ func _make_twisted_root_arch() -> ArrayMesh:
 		var b: Vector3 = spine[i + 1]
 		var thick := 2.35 - absf(float(i) - 3.0) * 0.22
 		_add_beam(st, a, b, thick, thick * 0.92)
-	# Secondary twisting root tendril braiding over the main arch
 	var braid := [
 		Vector3(1.4, -2.5, -7.6),
 		Vector3(-0.8, 3.2, -5.2),
@@ -795,34 +785,27 @@ func _make_twisted_root_arch() -> ArrayMesh:
 	]
 	for i in range(braid.size() - 1):
 		_add_beam(st, braid[i], braid[i + 1], 1.15, 1.1)
-	# Splayed gripping root claws anchoring both feet
 	for sz in [-1.0, 1.0]:
-		var foot := Vector3(0.0, -0.5, sz * 7.8)
-		_add_beam(st, foot, foot + Vector3(3.2, -2.8, sz * 2.4), 1.25, 1.2)
-		_add_beam(st, foot, foot + Vector3(-3.0, -2.8, sz * 2.0), 1.2, 1.15)
+		var sign_z: float = float(sz)
+		var foot := Vector3(0.0, -0.5, sign_z * 7.8)
+		_add_beam(st, foot, foot + Vector3(3.2, -2.8, sign_z * 2.4), 1.25, 1.2)
+		_add_beam(st, foot, foot + Vector3(-3.0, -2.8, sign_z * 2.0), 1.2, 1.15)
 	return _commit_mesh(st)
 
 func _make_fractured_slab() -> ArrayMesh:
-	# Cracked jagged masonry ruin slab (14x2.4x11m, top near y=0) split into 3 offset chunks + exposed beam stubs.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Main largest jagged chunk
 	_add_oriented_box(st, Vector3(-2.6, -1.1, -0.6), Basis(Vector3.UP, 0.08), Vector3(8.4, 2.2, 9.2))
-	# Secondary sheared chunk tilted slightly across a fissure crack
 	var b2 := Basis(Vector3.FORWARD, -0.14) * Basis(Vector3.UP, -0.18)
 	_add_oriented_box(st, Vector3(3.8, -1.45, 0.9), b2, Vector3(5.6, 2.1, 7.6))
-	# Lower broken tooth wedge
 	var b3 := Basis(Vector3.RIGHT, 0.22) * Basis(Vector3.UP, 0.32)
 	_add_oriented_box(st, Vector3(0.6, -1.9, -4.6), b3, Vector3(5.2, 1.8, 3.8))
-	# 3 protruding splintered girder stubs jutting out from the sheared edge
 	_add_beam(st, Vector3(2.2, -0.8, -1.8), Vector3(9.4, -0.2, -2.6), 0.72, 0.65)
 	_add_beam(st, Vector3(3.0, -1.2, 1.4), Vector3(8.8, -2.1, 2.4), 0.68, 0.60)
 	_add_beam(st, Vector3(-5.5, -1.0, 2.5), Vector3(-9.6, -1.8, 4.2), 0.66, 0.58)
 	return _commit_mesh(st)
 
 func _make_spiral_stair_tier() -> ArrayMesh:
-	# Quarter-turn (90 deg) stepped stone stairwell wrapping around (0,0,0) from angle 0 (y=0) to PI/2 (y=-10.5).
-	# Inner radius 4.5m, outer radius 10.5m, 10 chunky climbable steps + outer stepped parapet curb.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var steps := 10
@@ -834,11 +817,25 @@ func _make_spiral_stair_tier() -> ArrayMesh:
 		var sy := -float(i) * 1.05 - 0.85
 		var pos := Vector3(cos(a) * r_mid, sy, sin(a) * r_mid)
 		var basis := Basis(Vector3.UP, -a)
-		# Chunky overlapping masonry step tread (deep enough so steps form a solid flight with zero gaps)
 		_add_oriented_box(st, pos, basis, Vector3(tread_w, 1.85, 2.35))
-		# Outer stepped stone parapet curb
 		var outer_pos := Vector3(cos(a) * (r_mid + tread_w * 0.48), sy + 1.25, sin(a) * (r_mid + tread_w * 0.48))
 		_add_oriented_box(st, outer_pos, basis, Vector3(0.75, 1.15, 2.45))
-	# Inner corner newel pier anchoring the quarter-turn
 	_add_box(st, Vector3(2.4, -5.6, 2.4), Vector3(4.8, 12.2, 4.8))
+	return _commit_mesh(st)
+
+func _make_brazier_pillar() -> ArrayMesh:
+	# Physically grounded solid stone brazier pedestal sunk -2.2m below floor (y=0) up to fire dish rim at y=+2.15m.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Deep foundation plinth sunk into the supporting floor so it never floats on uneven terrain
+	_add_prism(st, Vector3(0.0, -2.2, 0.0), 1.45, 1.35, 2.55, 8, PI / 8.0)
+	# Tapered octagonal pedestal shaft
+	_add_prism(st, Vector3(0.0, 0.35, 0.0), 1.05, 0.78, 1.15, 8, PI / 8.0)
+	# Flared octagonal stone fire dish cradling the coal bed at y = +1.96
+	_add_prism(st, Vector3(0.0, 1.50, 0.0), 0.82, 1.25, 0.52, 8, PI / 8.0)
+	# 4 corner stone crenellation prongs framing the recessed fire bowl
+	for i in 4:
+		var a := float(i) * (PI * 0.5) + PI * 0.25
+		var p := Vector3(cos(a) * 0.96, 2.08, sin(a) * 0.96)
+		_add_oriented_box(st, p, Basis(Vector3.UP, -a), Vector3(0.32, 0.48, 0.36))
 	return _commit_mesh(st)
