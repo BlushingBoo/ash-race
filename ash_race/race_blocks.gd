@@ -37,7 +37,13 @@ const ALL_BLOCK_TYPES := [
 	"fractured_slab",
 	"spiral_stair_tier",
 	"brazier_pillar",
+	"core_spike",
 ]
+
+# Shared 10-sided faceted vertex radii for proc:core_spike so race_gen.gd computes exact inner-wall attachment points.
+const CORE_SPIKE_VM := [1.04, 0.94, 1.07, 0.96, 1.03, 0.93, 1.06, 0.95, 1.02, 0.97]
+const CORE_SPIKE_TOP_SHOULDER := 0.18
+const CORE_SPIKE_BOT_SHOULDER := -0.22
 
 func get_material(mat_id: String) -> StandardMaterial3D:
 	if mat_id == "":
@@ -251,6 +257,8 @@ func get_block_mesh(block_type: String) -> ArrayMesh:
 			mesh = _make_spiral_stair_tier()
 		"brazier_pillar":
 			mesh = _make_brazier_pillar()
+		"core_spike":
+			mesh = _make_core_spike()
 		_:
 			return null
 	_mesh_cache[block_type] = mesh
@@ -663,4 +671,35 @@ func _make_brazier_pillar() -> ArrayMesh:
 		var a := float(i) * (PI * 0.5) + PI * 0.25
 		var p := Vector3(cos(a) * 0.96, 2.08, sin(a) * 0.96)
 		_add_oriented_box(st, p, Basis(Vector3.UP, -a), Vector3(0.32, 0.48, 0.36))
+	return _commit_mesh(st)
+
+func _make_core_spike() -> ArrayMesh:
+	# Watertight double-tapered 10-sided cavern core monolith (y in [-0.5, +0.5], unit radius ~1.0):
+	# - Upper cone (+0.50 -> +0.18): steep unclimbable rock spire deflecting players into the outer ring.
+	# - Middle shaft (+0.18 -> -0.22): sheer faceted inner cliff wall for dual-ledge climbing.
+	# - Lower cone (-0.22 -> -0.50): dramatic overhanging stalactite point as the outer cavern narrows back in.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := CORE_SPIKE_VM.size()
+	var top_apex := Vector3(0.0, 0.50, 0.0)
+	var bot_apex := Vector3(0.0, -0.50, 0.0)
+	var y_hi := CORE_SPIKE_TOP_SHOULDER
+	var y_lo := CORE_SPIKE_BOT_SHOULDER
+
+	for s in sides:
+		var next_s := (s + 1) % sides
+		var a0 := TAU * float(s) / float(sides)
+		var a1 := TAU * float(s + 1) / float(sides)
+		var r0: float = float(CORE_SPIKE_VM[s])
+		var r1: float = float(CORE_SPIKE_VM[next_s])
+
+		var p0_hi := Vector3(cos(a0) * r0, y_hi, sin(a0) * r0)
+		var p1_hi := Vector3(cos(a1) * r1, y_hi, sin(a1) * r1)
+		var p0_lo := Vector3(cos(a0) * r0, y_lo, sin(a0) * r0)
+		var p1_lo := Vector3(cos(a1) * r1, y_lo, sin(a1) * r1)
+
+		var mid_dir := Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5)).normalized()
+		_tri(st, top_apex, p0_hi, p1_hi, mid_dir + Vector3(0.0, 0.35, 0.0))
+		_quad(st, p0_hi, p0_lo, p1_lo, p1_hi, mid_dir)
+		_tri(st, bot_apex, p1_lo, p0_lo, mid_dir + Vector3(0.0, -0.35, 0.0))
 	return _commit_mesh(st)
