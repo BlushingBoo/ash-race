@@ -230,8 +230,9 @@ void fragment() {
 	// commit cleanly to one projection axis instead of 50/50 averaging — preserving raw mip-0 single-texel
 	// nearest-neighbor pixel crawling identical to native Wall_04.tres / Rock_02.tres.
 	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	an /= max(max(an.x, an.y), max(an.z, 0.0001));
 	vec3 w = pow(an, vec3(32.0));
-	w /= max(dot(w, vec3(1.0)), 0.0001);
+	w /= dot(w, vec3(1.0));
 
 	// True non-repeating 3D domain-warped FBM for organic rock strata & discrete per-cell UV jitter
 	// (breaks up wallpaper tiling WITHOUT averaging two textures together, keeping 100% raw pixel crawl!).
@@ -328,8 +329,9 @@ void fragment() {
 	// Dominant-axis mip-0 nearest sampling preserves crisp high-contrast pixel crawl on dark iron
 	// U-chutes, lattice trusses, and cages without StandardMaterial3D's SUB black-crush.
 	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	an /= max(max(an.x, an.y), max(an.z, 0.0001));
 	vec3 w = pow(an, vec3(32.0));
-	w /= max(dot(w, vec3(1.0)), 0.0001);
+	w /= dot(w, vec3(1.0));
 
 	vec3 base_c = tri_nearest(tex_iron, v_world_pos * 0.11, w);
 	vec3 grit_c = tri_nearest(tex_grit, v_world_pos * 0.055, w);
@@ -377,8 +379,9 @@ void fragment() {
 	// Explicit mip-0 nearest world-triplanar at native Sand_Shelf density (0.24 tiles/m) so walkable
 	// sand keeps crisp high-frequency pixel crawl and NEVER blurs out to low mips at grazing angles.
 	vec3 an = abs(normalize(v_world_nrm)) + vec3(0.004, 0.002, 0.0);
+	an /= max(max(an.x, an.y), max(an.z, 0.0001));
 	vec3 w = pow(an, vec3(32.0));
-	w /= max(dot(w, vec3(1.0)), 0.0001);
+	w /= dot(w, vec3(1.0));
 	vec3 p = v_world_pos * 0.24;
 	vec3 c = textureLod(tex_sand, p.zy, 0.0).rgb * w.x
 		   + textureLod(tex_sand, p.xz, 0.0).rgb * w.y
