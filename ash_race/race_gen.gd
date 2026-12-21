@@ -196,23 +196,23 @@ const SHORT_BIOMES := [
 ]
 
 const BIOME_SPECS := {
-	"sanctum_cloister": {"span": 420.0, "bay_mul": 0.96, "wall_ribs": 3, "dress": 5, "chaos": 0.0, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "medium", "family": "ruin"},
-	"outer_abyss": {"span": 420.0, "bay_mul": 1.16, "wall_ribs": 3, "dress": 3, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "gallery_vs_chute", "density": "sparse", "family": "abyss"},
-	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "offset_core", "density": "dense", "family": "core"},
-	"shattered_collapse": {"span": 420.0, "bay_mul": 1.02, "wall_ribs": 3, "dress": 5, "chaos": 0.55, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "landslide_vs_scar", "density": "medium", "family": "ruin"},
-	"root_labyrinth": {"span": 420.0, "bay_mul": 0.82, "wall_ribs": 5, "dress": 6, "chaos": 0.18, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "canopy_vs_drop", "density": "dense", "family": "core"},
-	"spire_chasm": {"span": 420.0, "bay_mul": 1.12, "wall_ribs": 3, "dress": 4, "chaos": 0.14, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "fangs_vs_chute", "density": "medium", "family": "ruin"},
-	"void_chasm": {"span": 420.0, "bay_mul": 1.24, "wall_ribs": 3, "dress": 2, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "cliff_vs_void", "density": "sparse", "family": "abyss"},
-	"cantilever_shelves": {"span": 420.0, "bay_mul": 1.15, "wall_ribs": 3, "dress": 3, "chaos": 0.05, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "shelves_vs_chute", "density": "sparse", "family": "ledge"},
-	"split_canyon": {"span": 420.0, "bay_mul": 1.02, "wall_ribs": 4, "dress": 4, "chaos": 0.06, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 4, "asym": "safe_vs_express", "density": "medium", "family": "ledge"},
-	"sunken_warren": {"span": 420.0, "bay_mul": 0.78, "wall_ribs": 5, "dress": 5, "chaos": 0.10, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "vaults_vs_chimney", "density": "dense", "family": "core"},
-	"balcony_chasm": {"span": 420.0, "bay_mul": 1.14, "wall_ribs": 3, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "balconies_vs_sheer", "density": "medium", "family": "ledge"},
-	"bar_spike_abyss": {"span": 420.0, "bay_mul": 1.14, "wall_ribs": 3, "dress": 1, "chaos": 0.04, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "lattice_vs_drop", "density": "sparse", "family": "abyss"},
-	"ash_dunes": {"span": 420.0, "bay_mul": 1.04, "wall_ribs": 3, "dress": 3, "chaos": 0.06, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "shelves_vs_chute", "density": "medium", "family": "sand"},
-	"buried_sand_shrine": {"span": 420.0, "bay_mul": 0.90, "wall_ribs": 3, "dress": 4, "chaos": 0.03, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "sand"},
-	"hallway_chimney": {"span": 195.0, "bay_mul": 0.76, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 4, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
-	"stairwell_gauntlet": {"span": 180.0, "bay_mul": 0.78, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
-	"chute_funnel": {"span": 175.0, "bay_mul": 1.00, "wall_ribs": 2, "dress": 2, "chaos": 0.06, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "safe_vs_express", "density": "medium", "family": "short"},
+	"sanctum_cloister": {"span": 420.0, "bay_mul": 0.96, "radius_mul": 0.88, "wall_ribs": 3, "dress": 5, "chaos": 0.0, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "medium", "family": "ruin"},
+	"outer_abyss": {"span": 420.0, "bay_mul": 1.16, "radius_mul": 1.04, "wall_ribs": 3, "dress": 3, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "gallery_vs_chute", "density": "sparse", "family": "abyss"},
+	"central_monolith": {"span": 420.0, "bay_mul": 0.88, "radius_mul": 0.78, "wall_ribs": 2, "dress": 5, "chaos": 0.04, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "offset_core", "density": "dense", "family": "core"},
+	"shattered_collapse": {"span": 420.0, "bay_mul": 1.02, "radius_mul": 0.90, "wall_ribs": 3, "dress": 5, "chaos": 0.55, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "landslide_vs_scar", "density": "medium", "family": "ruin"},
+	"root_labyrinth": {"span": 420.0, "bay_mul": 0.82, "radius_mul": 0.66, "wall_ribs": 5, "dress": 6, "chaos": 0.18, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "canopy_vs_drop", "density": "dense", "family": "core"},
+	"spire_chasm": {"span": 420.0, "bay_mul": 1.12, "radius_mul": 0.96, "wall_ribs": 3, "dress": 4, "chaos": 0.14, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "fangs_vs_chute", "density": "medium", "family": "ruin"},
+	"void_chasm": {"span": 420.0, "bay_mul": 1.24, "radius_mul": 1.06, "wall_ribs": 3, "dress": 2, "chaos": 0.08, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "cliff_vs_void", "density": "sparse", "family": "abyss"},
+	"cantilever_shelves": {"span": 420.0, "bay_mul": 1.15, "radius_mul": 1.00, "wall_ribs": 3, "dress": 3, "chaos": 0.05, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "shelves_vs_chute", "density": "sparse", "family": "ledge"},
+	"split_canyon": {"span": 420.0, "bay_mul": 1.02, "radius_mul": 0.92, "wall_ribs": 4, "dress": 4, "chaos": 0.06, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 4, "asym": "safe_vs_express", "density": "medium", "family": "ledge"},
+	"sunken_warren": {"span": 420.0, "bay_mul": 0.78, "radius_mul": 0.62, "wall_ribs": 5, "dress": 5, "chaos": 0.10, "baffle_every": 1, "cp_mode": "center", "cp_count": 1, "asym": "vaults_vs_chimney", "density": "dense", "family": "core"},
+	"balcony_chasm": {"span": 420.0, "bay_mul": 1.14, "radius_mul": 1.00, "wall_ribs": 3, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 4, "asym": "balconies_vs_sheer", "density": "medium", "family": "ledge"},
+	"bar_spike_abyss": {"span": 420.0, "bay_mul": 1.14, "radius_mul": 1.02, "wall_ribs": 3, "dress": 1, "chaos": 0.04, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "lattice_vs_drop", "density": "sparse", "family": "abyss"},
+	"ash_dunes": {"span": 420.0, "bay_mul": 1.04, "radius_mul": 0.92, "wall_ribs": 3, "dress": 3, "chaos": 0.06, "baffle_every": 2, "cp_mode": "perimeter", "cp_count": 3, "asym": "shelves_vs_chute", "density": "medium", "family": "sand"},
+	"buried_sand_shrine": {"span": 420.0, "bay_mul": 0.90, "radius_mul": 0.74, "wall_ribs": 3, "dress": 4, "chaos": 0.03, "baffle_every": 2, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "sand"},
+	"hallway_chimney": {"span": 195.0, "bay_mul": 0.76, "radius_mul": 0.58, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 4, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
+	"stairwell_gauntlet": {"span": 180.0, "bay_mul": 0.78, "radius_mul": 0.62, "wall_ribs": 2, "dress": 2, "chaos": 0.0, "baffle_every": 3, "cp_mode": "center", "cp_count": 1, "asym": "balanced", "density": "dense", "family": "short"},
+	"chute_funnel": {"span": 175.0, "bay_mul": 1.00, "radius_mul": 0.64, "wall_ribs": 2, "dress": 2, "chaos": 0.06, "baffle_every": 3, "cp_mode": "perimeter", "cp_count": 3, "asym": "safe_vs_express", "density": "medium", "family": "short"},
 }
 
 const FINISH_ARENAS := [
@@ -248,7 +248,12 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	var finish_y := -depth - 20.0
 	var bottom_y := finish_y - 8.0
 
-	var shell := _build_shell(rng, radius, top_y, bottom_y)
+	var spawn_angle := rng.randf_range(0.0, TAU)
+	var cp_every: float = float(spec.get("cp_every", 230.0))
+	var cur_axis := fposmod(spawn_angle + rng.randf_range(1.2, 2.2), TAU)
+	var biome_schedule := _build_biome_schedule(rng, depth, cur_axis)
+
+	var shell := _build_shell(rng, radius, top_y, bottom_y, biome_schedule)
 	var pieces: Array = []
 	var pickups: Array = []
 	var checkpoints: Array = []
@@ -256,12 +261,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 
 	_add_visible_shell(pieces, shell)
 
-	var spawn_angle := rng.randf_range(0.0, TAU)
 	var spawn_stand := _add_spawn_terrace(pieces, shell, rng, spawn_angle, 0.0)
-
-	var cp_every: float = float(spec.get("cp_every", 230.0))
-	var cur_axis := fposmod(spawn_angle + rng.randf_range(1.2, 2.2), TAU)
-	var biome_schedule := _build_biome_schedule(rng, depth, cur_axis)
 	var biome_zones: Array = []
 	var seen_zones: Dictionary = {}
 	var hero_built_zones: Dictionary = {}
@@ -558,15 +558,18 @@ func _scatter_bonus_pickups(pickups: Array, spots: Array[Vector3], checkpoints: 
 
 # --- Continuous non-staircase outer cavern shell ---
 
-func _build_shell(rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float) -> Dictionary:
+func _build_shell(rng: RandomNumberGenerator, radius: float, top_y: float, bottom_y: float, biome_schedule: Array = []) -> Dictionary:
 	var sides := 12
 	var angles: Array[float] = []
 	var vertex_mul: Array[float] = []
 	var base_phase := rng.randf_range(0.0, TAU)
+	var max_vm := 1.0
 	for s in sides:
 		var raw := base_phase + TAU * float(s) / float(sides) + rng.randf_range(-0.075, 0.075)
 		angles.append(fposmod(raw, TAU))
-		vertex_mul.append(rng.randf_range(0.92, 1.08))
+		var vm := rng.randf_range(0.92, 1.08)
+		vertex_mul.append(vm)
+		max_vm = maxf(max_vm, vm)
 	var pairs: Array = []
 	for s in sides:
 		pairs.append([angles[s], vertex_mul[s]])
@@ -577,33 +580,109 @@ func _build_shell(rng: RandomNumberGenerator, radius: float, top_y: float, botto
 		angles.append(float(p[0]))
 		vertex_mul.append(float(p[1]))
 
-	var tier_height := 280.0
+	# Biome-driven outer cavern radius profile:
+	# - Dense/claustrophobic biomes steeply funnel the outer cavern walls inward (<= 18° from vertical,
+	#   i.e. >= 71° from horizontal — guaranteed too steep to walk, stand, or climb on!)
+	# - Open abyss biomes flare the walls back out as dramatic overhangs (>= 65° from horizontal).
+	# - Spawn (y >= -55) and finish arena (near bottom_y) always sit at full 1.0 width.
+	const MAX_INWARD_DR_PER_DH := 0.33  # >= 71.7° from horizontal (unwalkable/unclimbable even at widest vertex!)
+	const MAX_OUTWARD_DR_PER_DH := 0.45 # >= 65.8° overhang (downward-facing normal)
+
+	var raw_knots: Array = []
+	raw_knots.append([top_y, 1.0])
+	raw_knots.append([-55.0, 1.0])
+
+	var finish_flare_y := bottom_y + 115.0
+	for zinfo in biome_schedule:
+		var z_biome: String = String(zinfo["biome"])
+		var bspec: Dictionary = BIOME_SPECS.get(z_biome, {})
+		var target_m: float = float(bspec.get("radius_mul", 1.0))
+		target_m = clampf(target_m + rng.randf_range(-0.025, 0.025), 0.56, 1.08)
+		var z_top_y := -float(zinfo["start_depth"])
+		var z_bot_y := -float(zinfo["end_depth"])
+		if z_top_y <= finish_flare_y + 20.0:
+			break
+		var z_span := z_top_y - z_bot_y
+		var entry_y := minf(z_top_y - minf(65.0, z_span * 0.34), -95.0)
+		var exit_y := maxf(z_bot_y + minf(50.0, z_span * 0.25), finish_flare_y + 35.0)
+		if entry_y > exit_y + 30.0:
+			raw_knots.append([entry_y, target_m])
+			raw_knots.append([exit_y, target_m])
+		elif entry_y > finish_flare_y + 25.0:
+			raw_knots.append([(entry_y + exit_y) * 0.5, target_m])
+
+	raw_knots.append([finish_flare_y, 1.0])
+	raw_knots.append([bottom_y, 1.0])
+
+	# Sort descending by Y and drop near-duplicate vertical knots (< 36m apart) to keep shell body count lean.
+	raw_knots.sort_custom(func(a, b): return float(a[0]) > float(b[0]))
 	var tier_y: Array[float] = []
 	var tier_mul: Array[float] = []
-	var cur_y := top_y
-	var phase_a := rng.randf_range(0.0, TAU)
-	var k := 0
+	for kn in raw_knots:
+		var ky := float(kn[0])
+		var km := float(kn[1])
+		if tier_y.is_empty():
+			tier_y.append(ky)
+			tier_mul.append(km)
+		else:
+			var prev_y := tier_y[tier_y.size() - 1]
+			if prev_y - ky >= 36.0:
+				tier_y.append(ky)
+				tier_mul.append(km)
+			elif ky == bottom_y:
+				tier_y[tier_y.size() - 1] = bottom_y
+				tier_mul[tier_mul.size() - 1] = 1.0
+
+	# Enforce hard unclimbable slope limits across EVERY tier transition (backward + forward pass).
+	var max_v_r := radius * max_vm
+	for _pass in 2:
+		tier_mul[0] = 1.0
+		if tier_mul.size() > 1:
+			tier_mul[1] = 1.0
+		tier_mul[tier_mul.size() - 1] = 1.0
+		# Backward pass: allow transitions to begin smoothly ahead of a narrower or wider biome/finish.
+		for k in range(tier_y.size() - 2, 1, -1):
+			var dh := maxf(1.0, tier_y[k] - tier_y[k + 1])
+			var max_drop := (dh * MAX_INWARD_DR_PER_DH) / max_v_r
+			var max_rise := (dh * MAX_OUTWARD_DR_PER_DH) / max_v_r
+			tier_mul[k] = clampf(tier_mul[k], tier_mul[k + 1] - max_rise, tier_mul[k + 1] + max_drop)
+		# Forward pass: hard-guarantee every single segment satisfies inward <= MAX_INWARD and outward <= MAX_OUTWARD!
+		for k in range(0, tier_y.size() - 1):
+			var dh := maxf(1.0, tier_y[k] - tier_y[k + 1])
+			var max_drop := (dh * MAX_INWARD_DR_PER_DH) / max_v_r
+			var max_rise := (dh * MAX_OUTWARD_DR_PER_DH) / max_v_r
+			tier_mul[k + 1] = clampf(tier_mul[k + 1], tier_mul[k] - max_drop, tier_mul[k] + max_rise)
+
+	# Simplify nearly collinear middle knots (same slope within 0.012) so constant-width spans use 1 long clean slab!
+	var opt_y: Array[float] = [tier_y[0]]
+	var opt_m: Array[float] = [tier_mul[0]]
+	for k in range(1, tier_y.size() - 1):
+		var y_prev := opt_y[opt_y.size() - 1]
+		var m_prev := opt_m[opt_m.size() - 1]
+		var y_cur := tier_y[k]
+		var m_cur := tier_mul[k]
+		var y_next := tier_y[k + 1]
+		var m_next := tier_mul[k + 1]
+		var s1 := (m_prev - m_cur) / maxf(1.0, y_prev - y_cur)
+		var s2 := (m_cur - m_next) / maxf(1.0, y_cur - y_next)
+		if absf(s1 - s2) * radius > 0.012 or (y_prev - y_next) > 420.0:
+			opt_y.append(y_cur)
+			opt_m.append(m_cur)
+	opt_y.append(tier_y[tier_y.size() - 1])
+	opt_m.append(tier_mul[tier_mul.size() - 1])
+
 	var max_r := radius
-	while cur_y > bottom_y:
-		tier_y.append(cur_y)
-		var mul := 1.0 + sin(float(k) * 0.85 + phase_a) * 0.08
-		if k == 0:
-			mul = 1.0
-		tier_mul.append(mul)
+	for m in opt_m:
 		for vm in vertex_mul:
-			max_r = maxf(max_r, radius * vm * mul)
-		cur_y -= tier_height
-		k += 1
-	tier_y.append(bottom_y)
-	tier_mul.append(0.98)
+			max_r = maxf(max_r, radius * vm * m)
 
 	return {
 		"radius": radius,
 		"sides": sides,
 		"angles": angles,
 		"vertex_mul": vertex_mul,
-		"tier_y": tier_y,
-		"tier_mul": tier_mul,
+		"tier_y": opt_y,
+		"tier_mul": opt_m,
 		"top_y": top_y,
 		"bottom_y": bottom_y,
 		"max_radius": max_r,
@@ -671,6 +750,12 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 		var y1: float = ys[k + 1]
 		var m0: float = ms[k]
 		var m1: float = ms[k + 1]
+		var s_here := (m0 - m1) / maxf(1.0, y0 - y1)
+		var s_above := s_here if k == 0 else (float(ms[k - 1]) - m0) / maxf(1.0, float(ys[k - 1]) - y0)
+		var s_below := s_here if k >= ys.size() - 2 else (m1 - float(ms[k + 2])) / maxf(1.0, y1 - float(ys[k + 2]))
+		# Convex creases extend cleanly BEHIND the adjacent wall (pad=10m); concave creases miter tightly (pad=1.2m) so no lip juts inward!
+		var pad_top := 10.0 if s_here >= s_above - 0.0001 else 1.2
+		var pad_bot := 10.0 if s_below >= s_here - 0.0001 else 1.2
 		for s in sides:
 			var next_s := (s + 1) % sides
 			var a0: float = angles[s]
@@ -684,7 +769,7 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 			var mid_bot := (p0_bot + p1_bot) * 0.5
 			var up_vec := mid_top - mid_bot
 			var chord := p1_top - p0_top
-			var width := maxf(chord.length(), (p1_bot - p0_bot).length()) + 44.0
+			var width := maxf(chord.length(), (p1_bot - p0_bot).length()) + 48.0
 			var y_axis := up_vec.normalized()
 			var x_axis := chord.normalized()
 			var z_axis := x_axis.cross(y_axis).normalized()
@@ -692,9 +777,8 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 				z_axis = -z_axis
 				x_axis = -x_axis
 			var basis := Basis(x_axis, y_axis, z_axis).orthonormalized()
-			var pad := 10.0
-			var origin := mid_bot + z_axis * (thickness * 0.5) - y_axis * pad
-			var xform := Transform3D(basis * Basis.from_scale(Vector3(width, (up_vec.length() + pad * 2.0) * 0.5, thickness)), origin)
+			var origin := mid_bot + z_axis * (thickness * 0.5) - y_axis * pad_bot
+			var xform := Transform3D(basis * Basis.from_scale(Vector3(width, (up_vec.length() + pad_top + pad_bot) * 0.5, thickness)), origin)
 			pieces.append(_xpiece(TALL_CUBE, xform))
 
 	var top_y: float = shell["top_y"]
@@ -901,8 +985,10 @@ func _viaduct_span(pieces: Array, rng: RandomNumberGenerator, a: Vector3, b: Vec
 				_grounded_arch(pieces, ARCHES[rng.randi_range(0, ARCHES.size() - 1)], pt, arch_yaw, width, 1.0, chaos, rng)
 
 func _wall_abutment(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, angle: float, y: float, prominence: float, size_mul: float = 1.0, cap_flat: bool = false, orderly: bool = false) -> Vector3:
+	var local_r := _wall_radius(shell, angle, y)
+	var eff_prom := minf(prominence, maxf(18.0, local_r * 0.44))
 	var wall_out := _wall_point(shell, angle, y, -16.0)
-	var deck_pt := _wall_point(shell, angle, y, prominence)
+	var deck_pt := _wall_point(shell, angle, y, eff_prom)
 	var lower_wall := _wall_point(shell, angle, y - 42.0 * size_mul, -10.0)
 
 	_box_between(pieces, wall_out + Vector3(0.0, -6.45, 0.0), deck_pt + Vector3(0.0, -6.45, 0.0), 23.0 * size_mul, 11.0 * size_mul)
@@ -1210,16 +1296,23 @@ func _bay_central_monolith(pieces: Array, shell: Dictionary, rng: RandomNumberGe
 	_viaduct_span(pieces, rng, center + Vector3(0.0, -1.5, 0.0), opp_balcony + Vector3(0.0, -1.5, 0.0), 15.0, 5.8, false, 0.0)
 	pieces.append(_piece_v(RAMPS[3], center.lerp(opp_balcony, 0.5) + Vector3(0.0, -2.5, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(7.5, 5.0, 5.8)))
 
-	# Dense flying buttresses anchored heavily into the near wall (zone_axis), sparser on the wide abyss side.
+	# Dense flying buttresses anchored heavily into the near wall (zone_axis), linked by a tight outer ring catwalk!
+	var spoke_rims: Array[Vector3] = []
 	for i in 3:
 		var spoke_a := fposmod(zone_axis + (float(i) - 1.0) * 1.15, TAU)
 		var wall_anchor := _wall_point(shell, spoke_a, y - 22.0 - float(i) * 4.0, -12.0)
 		var core_rim := core_offset + Vector3(cos(spoke_a) * 24.0, y - 4.0, sin(spoke_a) * 24.0)
 		_box_between(pieces, wall_anchor, core_rim, 12.0, 8.0)
+		var mid_ring := wall_anchor.lerp(core_rim, 0.45) + Vector3(0.0, 4.5, 0.0)
+		spoke_rims.append(mid_ring)
 		if i == 1:
 			var wall_deck := _wall_abutment(pieces, shell, rng, spoke_a, y - 8.0, 22.0, 1.0)
 			_viaduct_span(pieces, rng, core_rim + Vector3(0.0, 1.5, 0.0), wall_deck, 13.0, 5.4, true, 0.0)
 			bonus_spots.append(wall_deck + Vector3(0.0, 0.5, 0.0))
+	# Elevated perimeter catwalk weaving between flying buttresses inside the narrowed monolith chamber.
+	_catwalk_between(pieces, spoke_rims[0], spoke_rims[1], 1.45)
+	if bay % 2 == 0:
+		_catwalk_between(pieces, spoke_rims[1], spoke_rims[2], 1.45)
 
 	bonus_spots.append(opp_balcony + Vector3(0.0, 0.8, 0.0))
 	_dress_structure(pieces, rng, center, angle, 26.0, 5, 0.04)
@@ -1297,6 +1390,13 @@ func _bay_root_labyrinth(pieces: Array, shell: Dictionary, rng: RandomNumberGene
 			bonus_spots.append(mid_shelf + Vector3(0.0, 0.8, 0.0))
 
 	_monumental_plaza(pieces, rng, hub + Vector3(0.0, 0.3, 0.0), _yaw_radial(angle), 3.4, 0)
+	# Wall-to-wall elevated root canopy crossover taking advantage of the narrowed labyrinth throat!
+	var opp_root_a := fposmod(zone_axis + PI + rng.randf_range(-0.45, 0.45), TAU)
+	var opp_root_pt := _wall_point(shell, opp_root_a, y - 8.0, 18.0)
+	_box_between(pieces, _wall_point(shell, opp_root_a, y - 11.5, -14.0), opp_root_pt + Vector3(0.0, -3.5, 0.0), 14.0, 6.0)
+	_catwalk_between(pieces, hub + Vector3(0.0, 0.2, 0.0), opp_root_pt + Vector3(0.0, 0.2, 0.0), 1.55)
+	pieces.append(_piece_v(PROC_ROOT_ARCH, hub.lerp(opp_root_pt, 0.5) + Vector3(0.0, -0.5, 0.0), Vector3(0.0, _yaw_radial(opp_root_a), 0.0), Vector3(1.4, 1.5, 1.4)))
+	bonus_spots.append(opp_root_pt + Vector3(0.0, 0.7, 0.0))
 	if bay % 3 == 0:
 		_grounded_brazier(pieces, decks[0] + Vector3(0.0, 0.3, 0.0), _yaw_radial(angle), "root_labyrinth", 2.2, 20.0)
 	# Watertight ancient mossy stone dome ruin or grounded expedition tent on the hub rim
@@ -1483,21 +1583,28 @@ func _bay_sunken_warren(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 	_viaduct_span(pieces, rng, d1, hub, 18.0, 6.8, true, 0.05)
 	_viaduct_span(pieces, rng, d2, hub, 16.0, 6.4, true, 0.05)
 
-	# Overhead vaulted lintel slabs + ribbed Gothic arches & catacomb doors creating tight subterranean headroom!
+	# Overhead vaulted lintel slabs + ribbed Gothic arches + upper mezzanine gallery creating tight multi-story catacombs!
 	var roof_a := d0.lerp(hub, 0.5) + Vector3(0.0, 14.0, 0.0)
 	var roof_b := d2.lerp(hub, 0.5) + Vector3(0.0, 14.0, 0.0)
 	_box_between(pieces, roof_a, roof_b, 20.0, 5.5, 0.06)
 	_vault_arch(pieces, d0.lerp(hub, 0.45), _yaw_radial(a0), 17.0, 1.05)
+	_vault_arch(pieces, d2.lerp(hub, 0.45), _yaw_radial(a2), 15.5, 1.02)
+	# Upper catacomb mezzanine bridge linking the d0 & d2 flanks above the main viaducts.
+	_catwalk_between(pieces, d0 + Vector3(0.0, 0.35, 0.0), d2 + Vector3(0.0, 0.35, 0.0), 1.45)
 	if bay % 3 == 0:
 		_grounded_brazier(pieces, d0 + Vector3(0.0, 0.2, 0.0), _yaw_radial(a0), "sunken_warren", 2.2, 18.0)
 	pieces.append(_piece_v(STRUCT_01_MB, d1.lerp(d2, 0.5) + Vector3(0.0, 0.5, 0.0), Vector3(0.0, _yaw_tangent(a2), 0.0), Vector3(2.2, 2.4, 2.2)))
 
-	# Opposite side: fractured caved-in masonry slabs guarding the tight vertical drop-chimney.
+	# Opposite side: fractured caved-in masonry slabs & flanking crawlspace catwalk guarding the tight drop-chimney.
 	var chim_a := fposmod(zone_axis + PI, TAU)
 	var chim_wall := _wall_point(shell, chim_a, y - 16.0, -8.0)
 	var chim_tip := chim_wall.lerp(hub, 0.55)
 	_viaduct_span(pieces, rng, hub + Vector3(0.0, -4.0, 0.0), chim_tip, 14.0, 6.0, false, 0.12)
 	pieces.append(_piece_v(PROC_SLAB, chim_tip + Vector3(0.0, -2.0, 0.0), Vector3(0.18, _yaw_radial(chim_a), -0.14), Vector3(1.15, 1.1, 1.15)))
+	var side_alc_a := fposmod(chim_a + (0.65 if bay % 2 == 0 else -0.65), TAU)
+	var side_alc_pt := _wall_point(shell, side_alc_a, y - 18.0, 14.0)
+	_box_between(pieces, _wall_point(shell, side_alc_a, y - 21.0, -12.0), side_alc_pt + Vector3(0.0, -3.0, 0.0), 12.0, 5.2)
+	_catwalk_between(pieces, chim_tip + Vector3(0.0, -0.5, 0.0), side_alc_pt, 1.35)
 
 	_monumental_plaza(pieces, rng, hub + Vector3(0.0, 0.4, 0.0), _yaw_radial(a1), 3.4, 1)
 	if bay % 2 == 1:
@@ -1683,15 +1790,21 @@ func _bay_buried_sand_shrine(pieces: Array, shell: Dictionary, rng: RandomNumber
 			pieces.append(_piece_v(SHRUB_MESH, sp, Vector3(0.0, ia, 0.0), Vector3(1.25, 1.15, 1.25)))
 	pieces.append(_piece_v(CORPSES_FALLEN[bay % CORPSES_FALLEN.size()], center + Vector3(0.0, 0.28, 0.0), Vector3(0.0, angle + 0.6, 0.0), Vector3(1.15, 1.15, 1.15)))
 
-	# Three radial carved sandstone causeways with buried obelisks / weathered deco kilns (no blue light).
+	# Three radial carved sandstone causeways with buried obelisks + perimeter shrine arcade catwalks!
+	var shrine_decks: Array[Vector3] = []
 	for i in 3:
 		var ca := fposmod(angle + float(i) * (TAU / 3.0), TAU)
 		var wall_deck := _wall_abutment(pieces, shell, rng, ca, y + (4.0 if i == 0 else -6.0), 28.0, 1.1, false, true)
+		shrine_decks.append(wall_deck)
 		_viaduct_span(pieces, rng, wall_deck, center + Vector3(cos(ca) * 14.0, 0.0, sin(ca) * 14.0), 15.0, 5.8, i == 0, 0.0)
 		_sand_terrace(pieces, rng, wall_deck + Vector3(0.0, 0.25, 0.0), _yaw_radial(ca), 2.1, 2.0, true, i == 1)
 		if i == 2:
 			pieces.append(_piece_v(PROC_OBELISK, center + Vector3(cos(ca) * 20.0, 1.5, sin(ca) * 20.0), Vector3(0.14, _yaw_radial(ca), 0.0), Vector3(1.15, 1.3, 1.15)))
 		bonus_spots.append(wall_deck + Vector3(0.0, 0.8, 0.0))
+	# Connect two adjacent perimeter shrine terraces inside the tightened sandstone well!
+	_catwalk_between(pieces, shrine_decks[0], shrine_decks[1], 1.55)
+	if bay % 2 == 0:
+		_catwalk_between(pieces, shrine_decks[1], shrine_decks[2], 1.45)
 
 	return center + Vector3(0.0, 0.9, 0.0)
 
@@ -1735,15 +1848,22 @@ func _bay_hallway_chimney(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 			var d_b := center - norm * (half_w - 1.0) + tang * 10.0 + Vector3(0.0, -24.0, 0.0)
 			_catwalk_between(pieces, d_a, d_b, 0.72)
 
-	# Vaulted hallway landing platform with framed Door.glb portal & grounded Broken_Kiln!
+	# Twin opposing vaulted hallway portals linking the masonry chimney directly into the narrowed cavern walls!
 	var hall_a := zone_axis + float(bay % 4) * (PI * 0.5)
 	var hall_dir := Vector3(cos(hall_a), 0.0, sin(hall_a))
 	var landing := center + hall_dir * (half_w - 6.0)
-	var hall_out := _wall_point(shell, hall_a, y, 22.0)
-	_box_between(pieces, landing + Vector3(0.0, -2.5, 0.0), hall_out + Vector3(0.0, -2.5, 0.0), 14.0, 5.0)
-	_box_between(pieces, landing + Vector3(0.0, 12.5, 0.0), hall_out + Vector3(0.0, 12.5, 0.0), 16.0, 4.0)
+	var hall_inset := minf(16.0, _wall_radius(shell, hall_a, y) * 0.16)
+	var hall_out := _wall_point(shell, hall_a, y, hall_inset)
+	_box_between(pieces, landing + Vector3(0.0, -2.5, 0.0), _wall_point(shell, hall_a, y, -10.0) + Vector3(0.0, -2.5, 0.0), 14.0, 5.0)
+	_box_between(pieces, landing + Vector3(0.0, 12.5, 0.0), _wall_point(shell, hall_a, y, -10.0) + Vector3(0.0, 12.5, 0.0), 16.0, 4.0)
 	pieces.append(_piece_v(DOOR, landing + hall_dir * 3.0 + Vector3(0.0, 0.0, 0.0), Vector3(0.0, _yaw_radial(hall_a), 0.0), Vector3(3.4, 3.6, 3.8)))
 	pieces.append(_piece_v(BROKEN_KILN, landing + hall_dir * 11.0 + Vector3(0.0, 0.05, 0.0), Vector3(0.0, _yaw_radial(hall_a + PI), 0.0), Vector3(0.85, 0.85, 0.85)))
+	# Secondary lower back-gallery connecting the opposite side of the chimney into the close outer cliff.
+	var back_a := fposmod(hall_a + PI, TAU)
+	var back_dir := Vector3(cos(back_a), 0.0, sin(back_a))
+	var back_start := center + back_dir * (half_w - 4.0) + Vector3(0.0, -20.0, 0.0)
+	_box_between(pieces, back_start + Vector3(0.0, -2.5, 0.0), _wall_point(shell, back_a, y - 20.0, -10.0) + Vector3(0.0, -2.5, 0.0), 12.0, 4.6)
+	_catwalk_between(pieces, back_start + Vector3(0.0, 0.15, 0.0), _wall_point(shell, back_a, y - 20.0, 8.0) + Vector3(0.0, 0.15, 0.0), 1.35)
 	if bay % 3 == 0:
 		_grounded_brazier(pieces, hall_out + Vector3(0.0, 0.2, 0.0), _yaw_radial(hall_a), "hallway_chimney", 2.2, 18.0)
 
@@ -1775,10 +1895,13 @@ func _bay_stairwell_gauntlet(pieces: Array, shell: Dictionary, rng: RandomNumber
 		else:
 			_box_between(pieces, p_a + Vector3(0.0, -2.4, 0.0), p_b + Vector3(0.0, -2.4, 0.0), 11.5, 4.6)
 			pieces.append(_piece_v(RAMPS[s % RAMPS.size()], p_a.lerp(p_b, 0.5) + Vector3(0.0, -1.0, 0.0), Vector3(0.0, atan2(-(p_b.z - p_a.z), p_b.x - p_a.x), 0.0), Vector3(4.6, 3.6, 4.4)))
-		if s == 2:
+		if s == 0:
+			_catwalk_between(pieces, p_a, _wall_point(shell, sa, sy, -8.0), 1.85)
+			_balcony_at(pieces, _wall_point(shell, sa, sy - 0.18, -4.0), Vector3(-cos(sa), 0.0, -sin(sa)), 1.35, 1.15)
+		elif s == 2:
 			_catwalk_between(pieces, p_a, _wall_point(shell, sa, sy, -8.0), 2.1)
 			pieces.append(_piece_v(DOOR, p_a + Vector3(cos(sa) * 4.0, 0.0, sin(sa) * 4.0), Vector3(0.0, _yaw_radial(sa), 0.0), Vector3(3.2, 3.2, 3.2)))
-			bonus_spots.append(_wall_point(shell, sa, sy, 28.0) + Vector3(0.0, 0.6, 0.0))
+			bonus_spots.append(_wall_point(shell, sa, sy, 22.0) + Vector3(0.0, 0.6, 0.0))
 
 	return first_landing + Vector3(0.0, 0.6, 0.0)
 
@@ -1794,8 +1917,10 @@ func _bay_chute_funnel(pieces: Array, shell: Dictionary, rng: RandomNumberGenera
 	_box_between(pieces, _wall_point(shell, angle, y + 2.0, -10.0) + Vector3(0.0, -3.0, 0.0), catch_pt + Vector3(0.0, -3.0, 0.0), 15.0, 5.5)
 	_fluted_chute_between(pieces, _wall_point(shell, fposmod(angle + 0.65, TAU), y + 28.0, -4.0), catch_pt + Vector3(0.0, -0.6, 0.0), 1.4)
 	_fluted_chute_between(pieces, catch_pt + Vector3(0.0, -2.0, 0.0), opp_pt + Vector3(0.0, -0.6, 0.0), 1.35)
+	# Third converging express chute feeding off the opposite narrowed throat wall into opp_pt!
+	_fluted_chute_between(pieces, _wall_point(shell, fposmod(angle - 0.85, TAU), y + 18.0, -4.0), opp_pt + Vector3(0.0, -0.4, 0.0), 1.3)
 	_box_between(pieces, opp_pt + Vector3(0.0, -3.0, 0.0), _wall_point(shell, opp_a, y - 16.0, -10.0) + Vector3(0.0, -3.0, 0.0), 14.0, 5.5)
-	_pipe_between(pieces, opp_pt + Vector3(0.0, -2.5, 0.0), _wall_point(shell, fposmod(opp_a + 0.72, TAU), y - 56.0, 32.0), 4.0)
+	_pipe_between(pieces, opp_pt + Vector3(0.0, -2.5, 0.0), _wall_point(shell, fposmod(opp_a + 0.72, TAU), y - 56.0, 20.0), 4.0)
 
 	# Watertight hanging catch-cage ring physically tethered between catch_pt and opp_pt!
 	var cage_pos := catch_pt.lerp(opp_pt, 0.5) + Vector3(0.0, -6.0, 0.0)
@@ -2250,8 +2375,8 @@ func _hero_vaulted_shaft(pieces: Array, shell: Dictionary, rng: RandomNumberGene
 		var lb := center + norm * 15.0 + tang * 11.0
 		_box_between(pieces, Vector3(la.x, ly, la.z), Vector3(lb.x, ly, lb.z), 3.8, 2.6)
 
-	var hall_out := _wall_point(shell, angle, y, 22.0)
-	_box_between(pieces, center + Vector3(cos(angle) * 18.0, -2.5, sin(angle) * 18.0), hall_out + Vector3(0.0, -2.5, 0.0), 16.0, 5.0)
+	var hall_out := _wall_point(shell, angle, y, minf(16.0, _wall_radius(shell, angle, y) * 0.16))
+	_box_between(pieces, center + Vector3(cos(angle) * 18.0, -2.5, sin(angle) * 18.0), _wall_point(shell, angle, y, -10.0) + Vector3(0.0, -2.5, 0.0), 16.0, 5.0)
 	pieces.append(_piece_v(DOOR, center + Vector3(cos(angle) * 20.0, 0.0, sin(angle) * 20.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(3.6, 3.8, 4.0)))
 	bonus_spots.append(hall_out + Vector3(0.0, 0.6, 0.0))
 	return center + Vector3(cos(angle) * 15.0, 0.6, sin(angle) * 15.0)
