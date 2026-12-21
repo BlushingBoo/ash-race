@@ -45,6 +45,14 @@ var scorecard_footer: Label
 
 var progress_graph: Control
 
+var rank_badge: HBoxContainer
+var rank_num_label: Label
+var rank_suf_label: Label
+var rank_total_label: Label
+var _last_displayed_rank: int = -1
+var _rank_pop_timer: float = 0.0
+const RANK_POP_DURATION := 0.26
+
 var menu_panel: PanelContainer
 var lobby_box: Control
 var results_box: Control
@@ -90,21 +98,26 @@ static func format_time(seconds: float) -> String:
 	var hrs := total_s / 3600
 	return "%02d:%02d:%02d.%02d" % [hrs, mins, sec, cs]
 
+static func ordinal_suffix(rank: int) -> String:
+	if rank <= 0:
+		return ""
+	var mod100 := rank % 100
+	if mod100 >= 11 and mod100 <= 13:
+		return "th"
+	match rank % 10:
+		1:
+			return "st"
+		2:
+			return "nd"
+		3:
+			return "rd"
+		_:
+			return "th"
+
 static func ordinal(rank: int) -> String:
 	if rank <= 0:
 		return "-"
-	var mod100 := rank % 100
-	if mod100 >= 11 and mod100 <= 13:
-		return "%dth" % rank
-	match rank % 10:
-		1:
-			return "%dst" % rank
-		2:
-			return "%dnd" % rank
-		3:
-			return "%drd" % rank
-		_:
-			return "%dth" % rank
+	return "%d%s" % [rank, ordinal_suffix(rank)]
 
 func _ready() -> void:
 	layer = 25
@@ -175,23 +188,27 @@ func _ready() -> void:
 	toast_label.visible = false
 	hud_root.add_child(toast_label)
 
-	# Spectate controls hint bar along bottom center.
+	# Spectate controls hint bar along bottom center (compact so every hint fits comfortably at 640x360).
 	spectator_hint = PanelContainer.new()
 	spectator_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	spectator_hint.offset_left = -310
-	spectator_hint.offset_top = -36
-	spectator_hint.offset_right = 310
-	spectator_hint.offset_bottom = -10
+	spectator_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	spectator_hint.offset_left = -220
+	spectator_hint.offset_top = -30
+	spectator_hint.offset_right = 220
+	spectator_hint.offset_bottom = -8
 	spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sh_style := StyleBoxFlat.new()
-	sh_style.bg_color = Color(0.04, 0.03, 0.025, 0.72)
+	sh_style.bg_color = Color(0.04, 0.03, 0.025, 0.76)
 	sh_style.set_corner_radius_all(3)
-	sh_style.set_content_margin_all(4)
+	sh_style.content_margin_left = 8
+	sh_style.content_margin_right = 8
+	sh_style.content_margin_top = 3
+	sh_style.content_margin_bottom = 3
 	spectator_hint.add_theme_stylebox_override("panel", sh_style)
 	spectator_hint.visible = false
 	spectator_hint_label = Label.new()
 	spectator_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	spectator_hint_label.add_theme_font_size_override("font_size", 11)
+	spectator_hint_label.add_theme_font_size_override("font_size", 10)
 	spectator_hint_label.add_theme_color_override("font_color", Color(0.92, 0.86, 0.76))
 	spectator_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spectator_hint.add_child(spectator_hint_label)
@@ -264,6 +281,70 @@ func _ready() -> void:
 	progress_graph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress_graph.visible = false
 	hud_root.add_child(progress_graph)
+
+	# Mario Kart-style prominent personal placement badge in the bottom-right corner.
+	rank_badge = HBoxContainer.new()
+	rank_badge.name = "RankBadge"
+	rank_badge.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	rank_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	rank_badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	rank_badge.offset_left = -56
+	rank_badge.offset_top = -56
+	rank_badge.offset_right = -12
+	rank_badge.offset_bottom = -6
+	rank_badge.alignment = BoxContainer.ALIGNMENT_END
+	rank_badge.add_theme_constant_override("separation", 1)
+	rank_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_badge.visible = false
+
+	rank_num_label = Label.new()
+	rank_num_label.text = "1"
+	if _bold_font:
+		rank_num_label.add_theme_font_override("font", _bold_font)
+	rank_num_label.add_theme_font_size_override("font_size", 42)
+	rank_num_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24, 1.0))
+	rank_num_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
+	rank_num_label.add_theme_constant_override("outline_size", 6)
+	rank_num_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.88))
+	rank_num_label.add_theme_constant_override("shadow_offset_x", 2)
+	rank_num_label.add_theme_constant_override("shadow_offset_y", 2)
+	rank_num_label.size_flags_vertical = Control.SIZE_SHRINK_END
+	rank_num_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_badge.add_child(rank_num_label)
+
+	var rank_side := VBoxContainer.new()
+	rank_side.alignment = BoxContainer.ALIGNMENT_CENTER
+	rank_side.add_theme_constant_override("separation", -2)
+	rank_side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rank_side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_badge.add_child(rank_side)
+
+	rank_suf_label = Label.new()
+	rank_suf_label.text = "st"
+	if _bold_font:
+		rank_suf_label.add_theme_font_override("font", _bold_font)
+	rank_suf_label.add_theme_font_size_override("font_size", 17)
+	rank_suf_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24, 1.0))
+	rank_suf_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
+	rank_suf_label.add_theme_constant_override("outline_size", 4)
+	rank_suf_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	rank_suf_label.add_theme_constant_override("shadow_offset_x", 1)
+	rank_suf_label.add_theme_constant_override("shadow_offset_y", 2)
+	rank_suf_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_side.add_child(rank_suf_label)
+
+	rank_total_label = Label.new()
+	rank_total_label.text = "/1"
+	if _bold_font:
+		rank_total_label.add_theme_font_override("font", _bold_font)
+	rank_total_label.add_theme_font_size_override("font_size", 11)
+	rank_total_label.add_theme_color_override("font_color", Color(0.76, 0.72, 0.66, 0.92))
+	rank_total_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.92))
+	rank_total_label.add_theme_constant_override("outline_size", 3)
+	rank_total_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_side.add_child(rank_total_label)
+
+	hud_root.add_child(rank_badge)
 
 	# Lobby / Results menu panel (full-screen native Sandbox-style black screen in menu, compact overlay for in-race results).
 	menu_panel = PanelContainer.new()
@@ -673,12 +754,44 @@ func show_menu(status_text: String, body_text: String) -> void:
 	body.text = body_text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-func show_hud(text: String) -> void:
+func show_hud(text: String, show_text: bool = true) -> void:
 	visible = true
 	menu_panel.visible = false
-	hud.visible = true
+	hud.visible = show_text
 	hud.text = text
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func set_hud_visible(show_text: bool) -> void:
+	hud.visible = show_text
+
+func set_rank_badge(show: bool, rank: int = 0, total: int = 0, is_out: bool = false) -> void:
+	if rank_badge == null:
+		return
+	var should_show := show and rank > 0 and not menu_panel.visible
+	rank_badge.visible = should_show
+	if not should_show:
+		if not show:
+			_last_displayed_rank = -1
+		return
+	rank_num_label.text = str(rank)
+	rank_suf_label.text = ordinal_suffix(rank)
+	rank_total_label.text = "/%d" % maxi(rank, total)
+	var col: Color
+	if is_out:
+		col = Color(0.76, 0.44, 0.42, 0.94)
+	elif rank == 1:
+		col = Color(1.0, 0.84, 0.24, 1.0)
+	elif rank == 2:
+		col = Color(0.86, 0.91, 0.97, 1.0)
+	elif rank == 3:
+		col = Color(0.90, 0.56, 0.26, 1.0)
+	else:
+		col = Color(0.84, 0.80, 0.74, 1.0)
+	rank_num_label.add_theme_color_override("font_color", col)
+	rank_suf_label.add_theme_color_override("font_color", col)
+	if _last_displayed_rank > 0 and _last_displayed_rank != rank:
+		_rank_pop_timer = RANK_POP_DURATION
+	_last_displayed_rank = rank
 
 func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool = false) -> void:
 	visible = true
@@ -686,6 +799,8 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 	scorecard_panel.visible = false
 	if progress_graph:
 		progress_graph.visible = false
+	if rank_badge:
+		rank_badge.visible = false
 	var bg_res := StyleBoxFlat.new()
 	bg_res.bg_color = Color(0.02, 0.02, 0.02, 0.94)
 	bg_res.border_color = Color(0.58, 0.0, 0.0, 0.9)
@@ -834,6 +949,15 @@ func _process(delta: float) -> void:
 				alpha = clampf(_finish_banner_timer / 1.0, 0.0, 1.0)
 			finish_banner.modulate = Color(1.0, 1.0, 1.0, alpha)
 
+	if _rank_pop_timer > 0.0 and rank_badge:
+		_rank_pop_timer = maxf(0.0, _rank_pop_timer - delta)
+		var t := _rank_pop_timer / RANK_POP_DURATION
+		var s := 1.0 + 0.28 * (t * t)
+		rank_badge.pivot_offset = rank_badge.size * 0.5
+		rank_badge.scale = Vector2(s, s)
+	elif rank_badge and rank_badge.scale != Vector2.ONE:
+		rank_badge.scale = Vector2.ONE
+
 func show_toast(text: String, color: Color = Color(0.90, 0.98, 0.96, 1.0)) -> void:
 	visible = true
 	toast_label.text = text
@@ -860,6 +984,11 @@ func hide_all() -> void:
 	spectator_hint.visible = false
 	if progress_graph:
 		progress_graph.visible = false
+	if rank_badge:
+		rank_badge.visible = false
+		rank_badge.scale = Vector2.ONE
+	_last_displayed_rank = -1
+	_rank_pop_timer = 0.0
 	toast_label.visible = false
 	finish_banner.visible = false
 	_toast_timer = 0.0

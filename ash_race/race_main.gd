@@ -112,6 +112,7 @@ var spectate_yaw := 0.0
 var spectate_pitch := -0.35
 var show_player_names := true
 var show_progress_graph := true
+var show_race_hud := false
 var _spectate_origin_pos := Vector3.ZERO
 var _spectate_origin_yaw := 0.0
 var _has_spectate_origin := false
@@ -208,6 +209,13 @@ func _input(event: InputEvent) -> void:
 			_close_submenu()
 			get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_B or event.physical_keycode == KEY_B):
+		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
+			show_race_hud = not show_race_hud
+			ui.set_hud_visible(show_race_hud)
+			if countdown <= 0.0:
+				ui.show_toast("Race HUD: %s" % ("ON" if show_race_hud else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
+			return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
 		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
 			show_player_names = not show_player_names
@@ -703,9 +711,17 @@ func _update_race(delta: float) -> void:
 		_sync_and_draw_ghosts(delta, climber)
 		_update_scorecard(delta)
 		_update_progress_graph(delta, world)
-		ui.show_hud(_hud_text("Hold  %0.1f" % max(countdown, 0.0)))
-		if countdown <= 0.0 and world.has_method("arm_finish"):
-			world.arm_finish()
+		_update_race_hud("Hold  %0.1f" % max(countdown, 0.0))
+		if countdown <= 0.0:
+			if world.has_method("arm_finish"):
+				world.arm_finish()
+			if not show_race_hud:
+				ui.show_toast("GO!", Color(1.0, 0.88, 0.42, 1.0))
+		elif not show_race_hud:
+			ui.toast_label.text = "HOLD  %0.1f" % max(countdown, 0.0)
+			ui.toast_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.62, 1.0))
+			ui.toast_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
+			ui.toast_label.visible = true
 		return
 
 	if not get_tree().paused or (not practice_run and net.connected):
@@ -721,7 +737,7 @@ func _update_race(delta: float) -> void:
 		_sync_and_draw_ghosts(delta, climber)
 		_update_scorecard(delta)
 		_update_progress_graph(delta, world)
-		ui.show_hud(_hud_text("SPECTATING"))
+		_update_race_hud("SPECTATING")
 		return
 
 	if climber == null or not is_instance_valid(climber):
@@ -751,7 +767,7 @@ func _update_race(delta: float) -> void:
 	_sync_and_draw_ghosts(delta, climber)
 	_update_scorecard(delta)
 	_update_progress_graph(delta, world)
-	ui.show_hud(_hud_text(""))
+	_update_race_hud("")
 
 func _intercept_heal_toast(climber: Node) -> void:
 	var hud_node: Node = climber.get("hud") if climber.get("hud") != null else climber.get_node_or_null("Hud")
@@ -1096,21 +1112,35 @@ func _current_biome_label(depth: float) -> String:
 		return dname
 	return gen.biome_display_name(String(chosen.get("biome", "")))
 
-func _hud_text(prefix: String) -> String:
+func _update_race_hud(prefix: String) -> void:
+	var ranking := _compute_live_rankings()
+	var racers: Array = ranking["racers"]
+	var my_rank := 0
+	if local_role == "climber":
+		for i in racers.size():
+			if bool(racers[i]["local"]):
+				my_rank = i + 1
+				break
+	ui.show_hud(_hud_text(prefix, ranking, my_rank), show_race_hud)
+	ui.set_rank_badge(local_role == "climber", my_rank, racers.size(), local_conceded or local_forfeited)
+
+func _hud_text(prefix: String, ranking: Dictionary = {}, my_rank: int = -1) -> String:
 	var depth := 0.0
 	if spectating and spectate_camera and is_instance_valid(spectate_camera):
 		depth = maxf(0.0, -spectate_camera.global_position.y)
 	elif Game.climber and is_instance_valid(Game.climber):
 		depth = maxf(0.0, -Game.climber.global_position.y)
 
-	var ranking := _compute_live_rankings()
+	if ranking.is_empty():
+		ranking = _compute_live_rankings()
 	var racers: Array = ranking["racers"]
-	var place_str := "-"
-	if local_role == "climber":
+	if my_rank < 0 and local_role == "climber":
+		my_rank = 0
 		for i in racers.size():
 			if bool(racers[i]["local"]):
-				place_str = "%s/%d" % [ui.ordinal(i + 1), racers.size()]
+				my_rank = i + 1
 				break
+	var place_str := ("%s/%d" % [ui.ordinal(my_rank), racers.size()]) if my_rank > 0 else "-"
 
 	var time_str: String = ui.format_time(race_time)
 	var stat_str: String
@@ -1747,7 +1777,7 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
 
-	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Mouse look  •  Shift fast  •  Space/Ctrl up/down  •  N names  •  M graph  •  Tab scorecard  •  Esc menu")
+	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B HUD  •  N names  •  M graph  •  Tab board  •  Esc menu")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
@@ -1894,10 +1924,6 @@ func _update_spectator_camera(delta: float) -> void:
 		move += basis.x
 	if Input.is_key_pressed(KEY_A):
 		move -= basis.x
-	if Input.is_key_pressed(KEY_SPACE):
-		move += basis.y
-	if Input.is_key_pressed(KEY_CTRL):
-		move -= basis.y
 	if move.length_squared() > 0.0001:
 		var speed := 115.0 if Input.is_key_pressed(KEY_SHIFT) else 36.0
 		spectate_camera.global_position += move.normalized() * speed * delta
