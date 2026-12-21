@@ -160,7 +160,7 @@ func _ensure_biome_shell_resources() -> void:
 		var sh := Shader.new()
 		sh.code = """
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_disabled;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D tex_base : source_color, filter_nearest, repeat_enable;
 uniform sampler2D tex_detail : source_color, filter_nearest, repeat_enable;
@@ -195,12 +195,6 @@ void fragment() {
 	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
 	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
 
-	// Subtle large-scale rock strata modulation calibrated to Shell_Colorized's linear range (~0.02..0.16),
-	// matching native Wall_04.tres / Rock_01.tres (~0.14..0.16 linear diffuse) instead of crushing by raw multiplication.
-	float det_luma = dot(det_c, vec3(0.3333));
-	float strata_mod = mix(0.86, 1.10, smoothstep(0.02, 0.16, det_luma));
-	vec3 wall_col = base_c * 0.68 * strata_mod;
-
 	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
 	vec4 row0 = texture(biome_lut, vec2(u, 0.25));
 	vec4 row1 = texture(biome_lut, vec2(u, 0.75));
@@ -212,23 +206,27 @@ void fragment() {
 	float patch_mask = smoothstep(0.025, 0.155, strata);
 	float layer_mask = mix(0.38, 1.0, patch_mask);
 
+	// Match native Wall_04.tres exact linear albedo (0.8005 sRGB = 0.605 lin) and SUB detail weathering (~0.114 lin pre-metallic).
+	vec3 wall_col = max(base_c * 0.605 - det_c * (0.45 * patch_mask), base_c * 0.24);
+
 	float w_sum = row1.r + row1.g + row1.b + row1.a;
 	if (w_sum > 0.005) {
 		vec3 sec_acc = vec3(0.0);
-		// Each native secondary texture is normalized to ~0.15-0.17 linear diffuse so biome transitions never crush to black.
+		// Normalize each native secondary texture to Wall_04.tres's pre-SUB linear band (~0.135-0.148 lin).
 		if (row1.r > 0.005) {
-			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.54 * row1.r;
+			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.45 * row1.r;
 		}
 		if (row1.g > 0.005) {
-			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 1.85 * row1.g;
+			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 1.65 * row1.g;
 		}
 		if (row1.b > 0.005) {
-			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.84 * row1.b;
+			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.74 * row1.b;
 		}
 		if (row1.a > 0.005) {
-			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 4.90 * row1.a;
+			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 4.40 * row1.a;
 		}
-		vec3 sec_col = (sec_acc / w_sum) * mix(1.0, strata_mod, 0.70);
+		vec3 sec_raw = sec_acc / w_sum;
+		vec3 sec_col = max(sec_raw - det_c * (0.38 * patch_mask), sec_raw * 0.35);
 		float blend_f = clamp(w_sum, 0.0, 0.76) * layer_mask;
 		wall_col = mix(wall_col, sec_col, blend_f);
 	}
@@ -236,7 +234,7 @@ void fragment() {
 	float organic_dark = clamp(dark_mul * mix(0.92, 1.04, patch_mask), 0.74, 1.02);
 	ALBEDO = wall_col * biome_tint * organic_dark;
 	ROUGHNESS = 1.0;
-	METALLIC = 0.0;
+	METALLIC = 0.48;
 	SPECULAR = 0.0;
 }
 """
