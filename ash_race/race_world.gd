@@ -715,7 +715,8 @@ func _validate_all_checkpoints() -> void:
 		var best_kp := kp
 		var open_dir := _check_kiln_accessibility(space, kp, exclude)
 		if open_dir == Vector3.ZERO:
-			var relocated := _find_open_kiln_spot(space, kp, exclude, shaft_r)
+			var cp_center: Vector2 = entry.get("center", Vector2.ZERO)
+			var relocated := _find_open_kiln_spot(space, kp, exclude, shaft_r, cp_center)
 			if relocated.has("kiln"):
 				best_kp = relocated["kiln"]
 				open_dir = relocated["open_dir"]
@@ -789,7 +790,7 @@ func _check_kiln_accessibility(space: PhysicsDirectSpaceState3D, kp: Vector3, ex
 		return Vector3.ZERO
 	return first_open
 
-func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exclude: Array[RID], shaft_r: float) -> Dictionary:
+func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exclude: Array[RID], shaft_r: float, shaft_center: Vector2 = Vector2.ZERO) -> Dictionary:
 	# Spiral outward searching for an existing flat open-air stone deck/ledge near the original spot.
 	var radii := [8.0, 14.0, 20.0, 28.0, 36.0, 46.0, 58.0]
 	for r in radii:
@@ -797,7 +798,7 @@ func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exc
 			var a := TAU * float(s) / 16.0
 			var cx := origin.x + cos(a) * float(r)
 			var cz := origin.z + sin(a) * float(r)
-			if Vector2(cx, cz).length() > shaft_r - 12.0:
+			if Vector2(cx - shaft_center.x, cz - shaft_center.y).length() > shaft_r - 12.0:
 				continue
 			var rq := PhysicsRayQueryParameters3D.create(Vector3(cx, origin.y + 20.0, cz), Vector3(cx, origin.y - 18.0, cz), 1)
 			rq.exclude = exclude
@@ -813,13 +814,13 @@ func _find_open_kiln_spot(space: PhysicsDirectSpaceState3D, origin: Vector3, exc
 
 	# Fallback: probe all 8 compass directions (starting inward toward shaft center) until completely open air,
 	# then seat a clean circular stone deck underneath so no kiln is ever left buried.
-	var flat := Vector3(origin.x, 0.0, origin.z)
+	var flat := Vector3(origin.x - shaft_center.x, 0.0, origin.z - shaft_center.y)
 	var base_a := atan2(-flat.z, -flat.x) if flat.length() > 1.0 else 0.0
 	for step_r in [14.0, 24.0, 36.0, 48.0, 62.0]:
 		for d in 8:
 			var a := base_a + TAU * float(d) / 8.0
 			var cand := Vector3(origin.x + cos(a) * float(step_r), origin.y, origin.z + sin(a) * float(step_r))
-			if Vector2(cand.x, cand.z).length() > shaft_r - 18.0:
+			if Vector2(cand.x - shaft_center.x, cand.z - shaft_center.y).length() > shaft_r - 18.0:
 				continue
 			var open_dir := _check_kiln_accessibility(space, cand, exclude, false)
 			if open_dir != Vector3.ZERO:
