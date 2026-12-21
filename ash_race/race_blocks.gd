@@ -16,33 +16,34 @@ static var _biome_shell_textures: Dictionary = {}
 var _biome_shell_mat: ShaderMaterial = null
 
 # Per-biome wall & inner-spike weathering styles:
-# - dark: semitransparent darkness multiplier (always <= 0.90, never over-brightens native Wall_04!)
-# - tint: subtle hue tint echoing the biome's dominant material palette
+# - dark: gentle linear value multiplier (0.80..1.00) calibrated to stay in the same brightness
+#   family as inner level geometry (Rock_01.tres ~0.15 lin, Wall_04.tres ~0.14-0.16 lin)
+# - tint: clean subtle hue tint echoing the biome's dominant material palette
 # - w: [w_dark_rock (Wall_05), w_sand (Sand_Colorized), w_moss (Rock_Mossy_01), w_dungeon (Dungeon_Wall_04)]
 const BIOME_WALL_STYLES := {
-	"sanctum_cloister": {"dark": 0.84, "tint": Color(0.88, 0.88, 0.94), "w": [0.00, 0.00, 0.00, 0.56]},
-	"outer_abyss": {"dark": 0.56, "tint": Color(0.88, 0.78, 0.78), "w": [0.60, 0.00, 0.00, 0.00]},
-	"central_monolith": {"dark": 0.54, "tint": Color(0.82, 0.76, 0.94), "w": [0.58, 0.00, 0.00, 0.14]},
-	"shattered_collapse": {"dark": 0.62, "tint": Color(0.90, 0.82, 0.78), "w": [0.58, 0.08, 0.00, 0.00]},
-	"root_labyrinth": {"dark": 0.58, "tint": Color(0.76, 0.90, 0.74), "w": [0.00, 0.00, 0.72, 0.00]},
-	"spire_chasm": {"dark": 0.56, "tint": Color(0.90, 0.76, 0.78), "w": [0.62, 0.00, 0.00, 0.00]},
-	"void_chasm": {"dark": 0.46, "tint": Color(0.76, 0.78, 0.94), "w": [0.66, 0.00, 0.00, 0.00]},
-	"cantilever_shelves": {"dark": 0.72, "tint": Color(0.92, 0.86, 0.82), "w": [0.22, 0.36, 0.00, 0.00]},
-	"split_canyon": {"dark": 0.66, "tint": Color(0.90, 0.80, 0.86), "w": [0.18, 0.00, 0.00, 0.48]},
-	"sunken_warren": {"dark": 0.58, "tint": Color(0.88, 0.78, 0.80), "w": [0.08, 0.00, 0.00, 0.66]},
-	"balcony_chasm": {"dark": 0.70, "tint": Color(0.90, 0.82, 0.84), "w": [0.00, 0.00, 0.00, 0.50]},
-	"bar_spike_abyss": {"dark": 0.48, "tint": Color(0.88, 0.72, 0.74), "w": [0.70, 0.00, 0.00, 0.00]},
-	"ash_dunes": {"dark": 0.82, "tint": Color(0.96, 0.88, 0.78), "w": [0.00, 0.64, 0.00, 0.00]},
-	"buried_sand_shrine": {"dark": 0.74, "tint": Color(0.94, 0.84, 0.76), "w": [0.00, 0.70, 0.00, 0.10]},
-	"twin_rim_canyon": {"dark": 0.66, "tint": Color(0.80, 0.90, 0.80), "w": [0.12, 0.00, 0.58, 0.00]},
-	"spindle_catwalks": {"dark": 0.62, "tint": Color(0.80, 0.84, 0.94), "w": [0.28, 0.00, 0.00, 0.40]},
-	"obelisk_cloister_ring": {"dark": 0.68, "tint": Color(0.84, 0.80, 0.94), "w": [0.00, 0.00, 0.00, 0.62]},
-	"glacier_slide": {"dark": 0.60, "tint": Color(0.76, 0.84, 0.96), "w": [0.54, 0.00, 0.00, 0.12]},
-	"corkscrew_descent": {"dark": 0.62, "tint": Color(0.88, 0.78, 0.88), "w": [0.16, 0.00, 0.00, 0.52]},
-	"overhang_traverse": {"dark": 0.56, "tint": Color(0.78, 0.84, 0.95), "w": [0.58, 0.00, 0.00, 0.12]},
-	"hallway_chimney": {"dark": 0.56, "tint": Color(0.82, 0.84, 0.92), "w": [0.00, 0.00, 0.00, 0.68]},
-	"stairwell_gauntlet": {"dark": 0.62, "tint": Color(0.86, 0.82, 0.90), "w": [0.00, 0.00, 0.00, 0.64]},
-	"chute_funnel": {"dark": 0.50, "tint": Color(0.86, 0.76, 0.78), "w": [0.66, 0.00, 0.00, 0.00]},
+	"sanctum_cloister": {"dark": 0.98, "tint": Color(0.95, 0.95, 1.00), "w": [0.00, 0.00, 0.00, 0.54]},
+	"outer_abyss": {"dark": 0.90, "tint": Color(0.96, 0.90, 0.90), "w": [0.58, 0.00, 0.00, 0.00]},
+	"central_monolith": {"dark": 0.88, "tint": Color(0.92, 0.89, 1.00), "w": [0.54, 0.00, 0.00, 0.16]},
+	"shattered_collapse": {"dark": 0.92, "tint": Color(0.98, 0.93, 0.89), "w": [0.56, 0.10, 0.00, 0.00]},
+	"root_labyrinth": {"dark": 0.92, "tint": Color(0.88, 0.98, 0.86), "w": [0.00, 0.00, 0.70, 0.00]},
+	"spire_chasm": {"dark": 0.88, "tint": Color(0.97, 0.89, 0.90), "w": [0.60, 0.00, 0.00, 0.00]},
+	"void_chasm": {"dark": 0.82, "tint": Color(0.88, 0.90, 1.00), "w": [0.62, 0.00, 0.00, 0.00]},
+	"cantilever_shelves": {"dark": 0.96, "tint": Color(0.99, 0.95, 0.91), "w": [0.22, 0.36, 0.00, 0.00]},
+	"split_canyon": {"dark": 0.93, "tint": Color(0.97, 0.91, 0.95), "w": [0.18, 0.00, 0.00, 0.48]},
+	"sunken_warren": {"dark": 0.90, "tint": Color(0.96, 0.90, 0.92), "w": [0.08, 0.00, 0.00, 0.64]},
+	"balcony_chasm": {"dark": 0.95, "tint": Color(0.97, 0.92, 0.93), "w": [0.00, 0.00, 0.00, 0.50]},
+	"bar_spike_abyss": {"dark": 0.84, "tint": Color(0.96, 0.87, 0.88), "w": [0.66, 0.00, 0.00, 0.00]},
+	"ash_dunes": {"dark": 1.00, "tint": Color(1.00, 0.95, 0.87), "w": [0.00, 0.64, 0.00, 0.00]},
+	"buried_sand_shrine": {"dark": 0.96, "tint": Color(0.99, 0.93, 0.86), "w": [0.00, 0.68, 0.00, 0.10]},
+	"twin_rim_canyon": {"dark": 0.94, "tint": Color(0.90, 0.98, 0.90), "w": [0.12, 0.00, 0.58, 0.00]},
+	"spindle_catwalks": {"dark": 0.92, "tint": Color(0.90, 0.93, 1.00), "w": [0.28, 0.00, 0.00, 0.40]},
+	"obelisk_cloister_ring": {"dark": 0.94, "tint": Color(0.93, 0.90, 1.00), "w": [0.00, 0.00, 0.00, 0.60]},
+	"glacier_slide": {"dark": 0.92, "tint": Color(0.88, 0.94, 1.00), "w": [0.52, 0.00, 0.00, 0.12]},
+	"corkscrew_descent": {"dark": 0.92, "tint": Color(0.96, 0.90, 0.96), "w": [0.16, 0.00, 0.00, 0.52]},
+	"overhang_traverse": {"dark": 0.90, "tint": Color(0.89, 0.94, 1.00), "w": [0.56, 0.00, 0.00, 0.12]},
+	"hallway_chimney": {"dark": 0.90, "tint": Color(0.92, 0.93, 0.98), "w": [0.00, 0.00, 0.00, 0.64]},
+	"stairwell_gauntlet": {"dark": 0.93, "tint": Color(0.94, 0.92, 0.97), "w": [0.00, 0.00, 0.00, 0.60]},
+	"chute_funnel": {"dark": 0.85, "tint": Color(0.95, 0.89, 0.90), "w": [0.62, 0.00, 0.00, 0.00]},
 }
 
 # Exact canonical campaign material resources directly from idols_of_ash.pck:
@@ -87,7 +88,7 @@ func configure_biome_shell(biome_zones: Array, top_y: float, bottom_y: float) ->
 	# seamlessly across biome boundaries with zero horizontal seams!
 	var lut_w := 256
 	var span := maxf(1.0, top_y - bottom_y)
-	var default_style := {"dark": 0.78, "tint": Color(0.90, 0.90, 0.92), "w": [0.0, 0.0, 0.0, 0.0]}
+	var default_style := {"dark": 0.94, "tint": Color(0.96, 0.96, 0.98), "w": [0.0, 0.0, 0.0, 0.0]}
 
 	var raw_row0: Array[Color] = []
 	var raw_row1: Array[Color] = []
@@ -108,7 +109,7 @@ func configure_biome_shell(biome_zones: Array, top_y: float, bottom_y: float) ->
 			elif depth >= d1:
 				st = BIOME_WALL_STYLES.get(String(bz.get("biome", "")), default_style)
 		var tint: Color = st["tint"]
-		var dark_m: float = clampf(float(st["dark"]), 0.42, 0.94)
+		var dark_m: float = clampf(float(st["dark"]), 0.76, 1.00)
 		var w: Array = st["w"]
 		raw_row0[i] = Color(tint.r, tint.g, tint.b, dark_m)
 		raw_row1[i] = Color(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
@@ -193,44 +194,49 @@ void fragment() {
 	vec3 p_det = v_world_pos * 0.02;
 	vec3 base_c = triplanar_rgb(tex_base, p_main, w);
 	vec3 det_c = triplanar_rgb(tex_detail, p_det, w);
-	vec3 wall_col = base_c * det_c * 0.8005;
+
+	// Subtle large-scale rock strata modulation calibrated to Shell_Colorized's linear range (~0.02..0.16),
+	// matching native Wall_04.tres / Rock_01.tres (~0.14..0.16 linear diffuse) instead of crushing by raw multiplication.
+	float det_luma = dot(det_c, vec3(0.3333));
+	float strata_mod = mix(0.86, 1.10, smoothstep(0.02, 0.16, det_luma));
+	vec3 wall_col = base_c * 0.68 * strata_mod;
 
 	float u = clamp((top_y - v_world_pos.y) * inv_span, 0.0, 1.0);
 	vec4 row0 = texture(biome_lut, vec2(u, 0.25));
 	vec4 row1 = texture(biome_lut, vec2(u, 0.75));
 	vec3 biome_tint = row0.rgb;
-	float dark_mul = clamp(row0.a, 0.40, 0.96);
+	float dark_mul = clamp(row0.a, 0.76, 1.00);
 
-	// Low-frequency organic strata mask so biome secondary textures & darkness weather naturally across rock faces.
-	float strata = triplanar_rgb(tex_detail, v_world_pos * 0.013 + vec3(0.37, 0.19, 0.61), w).r;
-	float patch_mask = smoothstep(0.16, 0.84, strata);
-	float layer_mask = mix(0.42, 1.0, patch_mask);
+	// Low-frequency organic strata mask (in Shell_Colorized's actual linear luminance range) for biome weathering patches.
+	float strata = dot(triplanar_rgb(tex_detail, v_world_pos * 0.013 + vec3(0.37, 0.19, 0.61), w), vec3(0.3333));
+	float patch_mask = smoothstep(0.025, 0.155, strata);
+	float layer_mask = mix(0.38, 1.0, patch_mask);
 
 	float w_sum = row1.r + row1.g + row1.b + row1.a;
 	if (w_sum > 0.005) {
 		vec3 sec_acc = vec3(0.0);
+		// Each native secondary texture is normalized to ~0.15-0.17 linear diffuse so biome transitions never crush to black.
 		if (row1.r > 0.005) {
-			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.569 * row1.r;
+			sec_acc += triplanar_rgb(tex_dark_rock, p_main, w) * 0.54 * row1.r;
 		}
 		if (row1.g > 0.005) {
-			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 0.82 * row1.g;
+			sec_acc += triplanar_rgb(tex_sand, v_world_pos * 0.085, w) * 1.85 * row1.g;
 		}
 		if (row1.b > 0.005) {
-			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.76 * row1.b;
+			sec_acc += triplanar_rgb(tex_moss, p_main, w) * 0.84 * row1.b;
 		}
 		if (row1.a > 0.005) {
-			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 0.74 * row1.a;
+			sec_acc += triplanar_rgb(tex_dungeon, p_main, w) * 4.90 * row1.a;
 		}
-		vec3 sec_col = (sec_acc / w_sum) * mix(vec3(1.0), det_c, 0.65);
-		float blend_f = clamp(w_sum, 0.0, 0.78) * layer_mask;
+		vec3 sec_col = (sec_acc / w_sum) * mix(1.0, strata_mod, 0.70);
+		float blend_f = clamp(w_sum, 0.0, 0.76) * layer_mask;
 		wall_col = mix(wall_col, sec_col, blend_f);
 	}
 
-	// Semitransparent darkness & biome-hue veil (modulated subtly by strata, strictly <= 0.98 never over-brightening!).
-	float organic_dark = clamp(dark_mul * mix(0.88, 1.04, patch_mask), 0.36, 0.98);
+	float organic_dark = clamp(dark_mul * mix(0.92, 1.04, patch_mask), 0.74, 1.02);
 	ALBEDO = wall_col * biome_tint * organic_dark;
 	ROUGHNESS = 1.0;
-	METALLIC = mix(0.50, 0.22, clamp(row1.g + row1.b, 0.0, 1.0));
+	METALLIC = 0.0;
 	SPECULAR = 0.0;
 }
 """
