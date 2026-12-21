@@ -4,7 +4,6 @@ const TALL_CUBE := "res://Art/BlockoutMeshes/TallCube.glb"
 const WALL := "res://Art/BlockoutMeshes/Wall.glb"
 const TOWER := "res://Art/BlockoutMeshes/Tower.glb"
 const HALF_PIPE := "res://Art/BlockoutMeshes/HalfPipe.glb"
-const BASTION := "res://Art/BlockoutMeshes/Structure_01_L.glb"
 const DECK := "res://Art/BlockoutMeshes/Structure_03_L.glb"
 const CHAMBER := "res://Art/Chamber_Entrance.glb"
 const SAND_SHELF := "res://scenes/sand_shelf.tscn"
@@ -1231,7 +1230,8 @@ func _core_abutment(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator
 	_box_between(pieces, lower_in, deck_pt + Vector3(0.0, -4.8, 0.0), 12.0 * size_mul, 7.6)
 	_monumental_plaza(pieces, rng, deck_pt + Vector3(0.0, 0.25, 0.0), yaw, 2.35 * size_mul, 1 if orderly else 0, orderly)
 	if not orderly:
-		pieces.append(_piece_v(ROCKS[rng.randi() % ROCKS.size()], _core_point(shell, angle, y - 7.5, -2.5), Vector3(0.08, yaw, 0.0), Vector3(2.4, 2.6, 2.4) * size_mul))
+		var rock_pos := _core_point(shell, angle, y - 7.5, -2.5)
+		pieces.append(_rock_piece(ROCKS[rng.randi() % ROCKS.size()], rock_pos, _rock_tumble(rock_pos, rng), _rock_scale(Vector3(2.4, 2.6, 2.4) * size_mul, rng), rng))
 	return deck_pt
 
 func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
@@ -1358,7 +1358,8 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 		for s in roof_count:
 			var ra := TAU * float(s) / float(roof_count)
 			var roof_y_sep := -float((s + roof_i * 2) % 4) * 0.42
-			pieces.append(_piece_v(ROCKS[1], Vector3(c_top.x + cos(ra) * roof_r, top_y - 2.0 + roof_y_sep, c_top.y + sin(ra) * roof_r), Vector3(PI, -ra, 0.0), Vector3(3.4, 2.0, 3.4)))
+			var rpos := Vector3(c_top.x + cos(ra) * roof_r, top_y - 2.0 + roof_y_sep, c_top.y + sin(ra) * roof_r)
+			pieces.append(_rock_piece(ROCKS[1], rpos, _rock_tumble(rpos), _rock_scale(Vector3(3.2, 2.4, 3.2), null, rpos)))
 
 	var c_bot := _shell_center(shell, bottom_y)
 	pieces.append(_piece_v(TALL_CUBE, Vector3(c_bot.x, bottom_y - 16.0, c_bot.y), Vector3.ZERO, Vector3(max_r * 2.3, 8.0, max_r * 2.3), "biome_shell"))
@@ -1366,7 +1367,8 @@ func _add_visible_shell(pieces: Array, shell: Dictionary) -> void:
 	var rim_r := base_r * 0.84
 	for s in 8:
 		var fa := TAU * float(s) / 8.0 + 0.2
-		pieces.append(_piece(ROCKS[1], Vector3(c_bot.x + cos(fa) * rim_r, bottom_y + 1.5, c_bot.y + sin(fa) * rim_r), Vector3(0.0, -fa, 0.0), 3.0))
+		var fpos := Vector3(c_bot.x + cos(fa) * rim_r, bottom_y + 1.5, c_bot.y + sin(fa) * rim_r)
+		pieces.append(_rock_piece(ROCKS[1], fpos, _rock_tumble(fpos), _rock_scale(Vector3(3.0, 2.8, 3.0), null, fpos)))
 
 # --- Guaranteed-clear Spawn Overlook & Varied Central Finish Arenas (no blue Pyrelight at either!) ---
 
@@ -1376,7 +1378,8 @@ func _add_spawn_terrace(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 	var lower_wall := _wall_point(shell, angle, y - 42.0, -10.0)
 	_box_between(pieces, wall_out + Vector3(0.0, -6.5, 0.0), stand + Vector3(0.0, -6.5, 0.0), 22.0, 10.0)
 	_box_between(pieces, lower_wall, stand + Vector3(0.0, -8.0, 0.0), 16.0, 11.0)
-	pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 16.0, -6.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(1.8, 1.8, 1.8)))
+	var sp_rock := _wall_point(shell, angle, y - 16.0, -6.0)
+	pieces.append(_rock_piece(ROCKS[1], sp_rock, _rock_tumble(sp_rock, rng), _rock_scale(Vector3(1.8, 1.8, 1.8), rng), rng))
 	_monumental_plaza(pieces, rng, stand + Vector3(0.0, -0.15, 0.0), _yaw_radial(angle), 2.1, 1, true)
 	_add_cliff_formation(pieces, shell, rng, angle + 0.85, y - 14.0, 1.3, "sanctum_cloister")
 	_add_cliff_formation(pieces, shell, rng, angle - 0.85, y - 18.0, 1.3, "sanctum_cloister")
@@ -1463,16 +1466,20 @@ func _monumental_plaza(pieces: Array, rng: RandomNumberGenerator, top_center: Ve
 	pieces.append(_piece_v(DECK, top_center + Vector3(0.0, -drum_h * 0.27 - 0.05 + deck_sep, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul, drum_h, radius_mul)))
 	match style % 4:
 		0:
-			var rock_sy := radius_mul * 0.62
-			var mass_sy := radius_mul * 0.48
-			pieces.append(_piece_v(ROCKS[1], top_center + Vector3(0.0, -2.5 - 8.93 * rock_sy, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 0.76, rock_sy, radius_mul * 0.76)))
-			pieces.append(_piece_v(MASSES[rng.randi_range(0, MASSES.size() - 1)], top_center + Vector3(0.0, -4.5 - 12.2 * mass_sy, 0.0), Vector3(0.0, yaw + 0.8, 0.0), Vector3(radius_mul * 0.50, mass_sy, radius_mul * 0.50)))
+			var rock_sc := _rock_scale(Vector3(radius_mul * 0.72, radius_mul * 0.62, radius_mul * 0.72), rng)
+			var rock_max_r := maxf(rock_sc.x, maxf(rock_sc.y, rock_sc.z))
+			var mass_sc := _rock_scale(Vector3(radius_mul * 0.48, radius_mul * 0.46, radius_mul * 0.48), rng)
+			var mass_max_r := maxf(mass_sc.x, maxf(mass_sc.y, mass_sc.z))
+			var rpos := top_center + Vector3(0.0, -3.2 - 13.4 * rock_max_r, 0.0)
+			var mpos := top_center + Vector3(0.0, -5.0 - 13.6 * mass_max_r, 0.0)
+			pieces.append(_rock_piece(ROCKS[1], rpos, _rock_tumble(rpos, rng), rock_sc, rng))
+			pieces.append(_rock_piece(MASSES[rng.randi_range(0, MASSES.size() - 1)], mpos, _rock_tumble(mpos, rng), mass_sc, rng))
 		1:
 			pieces.append(_piece_v(TOWER, top_center + Vector3(0.0, -2.4 - 26.57 * 0.95, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 1.10, 0.95, radius_mul * 1.10)))
-			pieces.append(_piece_v(BASTION, top_center + Vector3(0.0, -2.82 - 5.61 * 1.35, 0.0), Vector3(0.0, yaw + PI * 0.5, 0.0), Vector3(radius_mul * 0.90, 1.35, radius_mul * 0.90)))
+			pieces.append(_piece_v(PROC_ZIGGURAT, top_center + Vector3(0.0, -4.8, 0.0), Vector3(0.0, yaw + PI * 0.25, 0.0), Vector3(radius_mul * 0.95, 1.35, radius_mul * 0.95)))
 		2:
 			var spike_sy := radius_mul * 0.45
-			pieces.append(_piece_v(BASTION, top_center + Vector3(0.0, -2.4 - 5.61 * 1.5, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 0.92, 1.5, radius_mul * 0.92)))
+			pieces.append(_piece_v(PROC_ZIGGURAT, top_center + Vector3(0.0, -5.2, 0.0), Vector3(0.0, yaw, 0.0), Vector3(radius_mul * 1.02, 1.45, radius_mul * 1.02)))
 			pieces.append(_piece_v(SPIRES[1], top_center + Vector3(0.0, -3.5 - 3.6 * spike_sy, 0.0), Vector3(PI, yaw, 0.0), Vector3(radius_mul * 0.54, spike_sy, radius_mul * 0.54)))
 		_:
 			var root_sy := radius_mul * 0.82
@@ -1644,18 +1651,16 @@ func _wall_abutment(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator
 	if orderly:
 		_box_between(pieces, _wall_point(shell, angle, y - 48.0 * size_mul, -4.0), _wall_point(shell, angle, y + 26.0 * size_mul, 8.0), 18.0 * size_mul, 18.0 * size_mul)
 	else:
-		pieces.append(_piece_v(
+		var abut_rock := _wall_point(shell, angle, y - 12.0, 2.0)
+		pieces.append(_rock_piece(
 			ROCKS[1],
-			_wall_point(shell, angle, y - 12.0, 2.0),
-			Vector3(rng.randf_range(-0.1, 0.12), _yaw_radial(angle + rng.randf_range(-0.25, 0.25)), 0.0),
-			Vector3(rng.randf_range(2.2, 3.1), rng.randf_range(2.2, 3.1), rng.randf_range(2.0, 2.8)) * size_mul
+			abut_rock,
+			_rock_tumble(abut_rock, rng),
+			Vector3(rng.randf_range(2.0, 3.1), rng.randf_range(2.0, 3.1), rng.randf_range(1.9, 2.9)) * size_mul,
+			rng
 		))
 	if not cap_flat:
-		var use_bastion := not orderly and rng.randf() < 0.36
-		if use_bastion:
-			pieces.append(_piece_v(BASTION, deck_pt + Vector3(0.0, -1.8, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(2.0, 2.0, 2.0) * size_mul))
-		else:
-			_monumental_plaza(pieces, rng, deck_pt + Vector3(0.0, 0.2, 0.0), _yaw_radial(angle), 1.85 * size_mul, 1 if orderly else rng.randi_range(0, 3), true)
+		_monumental_plaza(pieces, rng, deck_pt + Vector3(0.0, 0.2, 0.0), _yaw_radial(angle), 1.85 * size_mul, 1 if orderly else rng.randi_range(0, 3), true)
 	return deck_pt
 
 # --- Asymmetric, biome-specific cavern wall sculpting ---
@@ -1676,24 +1681,28 @@ func _add_cliff_formation(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 			if rng.randf() < 0.45:
 				pieces.append(_piece_v(BUILDING_RECT, _wall_point(shell, angle, y - 2.0, 4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(2.6, 2.8, 2.6) * size_mul))
 			else:
-				pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 18.0, -4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(3.4, 2.8, 3.0) * size_mul))
+				var oa_r := _wall_point(shell, angle, y - 18.0, -4.0)
+				pieces.append(_rock_piece(ROCKS[1], oa_r, _rock_tumble(oa_r, rng), _rock_scale(Vector3(3.4, 2.8, 3.0) * size_mul, rng), rng))
 			pieces.append(_piece_v(PROC_BASALT, _wall_point(shell, angle + 0.18, y - 8.0, 4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(1.3, 1.5, 1.3) * size_mul))
 		"central_monolith":
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 8.0, -4.0), Vector3(0.05, _yaw_radial(angle), 0.0), Vector3(3.8, 4.2, 3.0) * size_mul))
+			var cm_r := _wall_point(shell, angle, y - 8.0, -4.0)
+			pieces.append(_rock_piece(ROCKS[1], cm_r, _rock_tumble(cm_r, rng), _rock_scale(Vector3(3.8, 4.2, 3.0) * size_mul, rng), rng))
 			if rng.randf() < 0.55:
 				pieces.append(_piece_v(PROC_OBELISK, _wall_point(shell, angle - 0.12, y - 2.0, 3.0), Vector3(0.08, _yaw_radial(angle), 0.0), Vector3(1.2, 1.5, 1.2) * size_mul))
 			else:
 				pieces.append(_piece_v(GHOST_TOWERS[1], _wall_point(shell, angle - 0.12, y - 28.0, 2.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(0.85, 0.95, 0.85) * size_mul))
 		"shattered_collapse":
 			var tilt := Vector3(rng.randf_range(-0.48, 0.48), _yaw_radial(angle) + rng.randf_range(-0.4, 0.4), rng.randf_range(-0.48, 0.48))
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 4.0, -2.0), tilt * 0.4, Vector3(3.6, 3.4, 3.2) * size_mul))
+			var sc_r := _wall_point(shell, angle, y - 4.0, -2.0)
+			pieces.append(_rock_piece(ROCKS[1], sc_r, _rock_tumble(sc_r, rng), _rock_scale(Vector3(3.6, 3.4, 3.2) * size_mul, rng), rng))
 			pieces.append(_piece_v(PROC_SLAB, _wall_point(shell, angle, y - 2.0, 6.0), tilt * 0.65, Vector3(1.35, 1.3, 1.35) * size_mul))
 			if rng.randf() < 0.5:
 				pieces.append(_piece_v(STONE_SPHERE, _wall_point(shell, angle + 0.10, y + 2.0, 4.0), tilt, Vector3(1.6, 1.6, 1.6) * size_mul))
 			else:
 				pieces.append(_piece_v(BROKEN, _wall_point(shell, angle + 0.10, y + 2.0, 4.0), tilt, Vector3(1.8, 2.1, 1.8) * size_mul))
 		"root_labyrinth":
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y, -2.0), Vector3(0.1, _yaw_radial(angle), 0.0), Vector3(4.0, 4.2, 3.6) * size_mul))
+			var rl_r := _wall_point(shell, angle, y, -2.0)
+			pieces.append(_rock_piece(ROCKS[1], rl_r, _rock_tumble(rl_r, rng), _rock_scale(Vector3(4.0, 4.2, 3.6) * size_mul, rng), rng))
 			if rng.randf() < 0.62:
 				pieces.append(_piece_v(PROC_ROOT_ARCH, _wall_point(shell, angle + 0.08, y + 4.0, 4.0), Vector3(0.12, _yaw_radial(angle), 0.08), Vector3(1.5, 1.6, 1.5) * size_mul))
 			else:
@@ -1706,12 +1715,14 @@ func _add_cliff_formation(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 				pieces.append(_piece_v(PROC_BASALT, _wall_point(shell, angle, y - 4.0, 5.0), Vector3(0.15, _yaw_radial(angle), 0.0), Vector3(1.15, 1.65, 1.15) * size_mul))
 			else:
 				pieces.append(_piece_v(SPIRES[1], _wall_point(shell, angle, y - 16.0, 4.0), Vector3(0.28, _yaw_radial(angle), 0.0), Vector3(1.8, 2.4, 1.8) * size_mul))
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 8.0, -4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(2.6, 2.8, 2.4) * size_mul))
+			var vc_r := _wall_point(shell, angle, y - 8.0, -4.0)
+			pieces.append(_rock_piece(ROCKS[1], vc_r, _rock_tumble(vc_r, rng), _rock_scale(Vector3(2.6, 2.8, 2.4) * size_mul, rng), rng))
 		"cantilever_shelves":
 			# Strut-braced cantilevered shelves deeply embedded into the dominant cliff face.
 			var inward_c := Vector3(-cos(angle), 0.0, -sin(angle))
 			_balcony_at(pieces, _wall_point(shell, angle, y, -4.0), inward_c, 2.4 * size_mul, 1.75 * size_mul)
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle, y - 14.0, -4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(3.0, 2.6, 2.8) * size_mul))
+			var cs_r := _wall_point(shell, angle, y - 14.0, -4.0)
+			pieces.append(_rock_piece(ROCKS[1], cs_r, _rock_tumble(cs_r, rng), _rock_scale(Vector3(3.0, 2.6, 2.8) * size_mul, rng), rng))
 		"split_canyon":
 			# Heavy fortified rampart ledges with turret caps & stone ramps along the canyon walls.
 			_box_between(pieces, _wall_point(shell, angle, y - 42.0, -8.0), _wall_point(shell, angle, y + 18.0, 12.0), 19.0 * size_mul, 16.0 * size_mul)
@@ -1774,7 +1785,8 @@ func _add_cliff_formation(pieces: Array, shell: Dictionary, rng: RandomNumberGen
 				pieces.append(_piece_v(GHOST_TOWERS[0], _wall_point(shell, angle - 0.14, y - 24.0, 2.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(0.85, 0.95, 0.85) * size_mul))
 			else:
 				pieces.append(_piece_v(SPIRES[0], _wall_point(shell, angle - 0.14, y - 10.0, 4.0), Vector3(-0.24, _yaw_radial(angle), 0.16), Vector3(4.0, 1.9, 3.2) * size_mul))
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, angle + 0.12, y - 6.0, -4.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(3.0, 2.8, 2.6) * size_mul))
+			var sp_r := _wall_point(shell, angle + 0.12, y - 6.0, -4.0)
+			pieces.append(_rock_piece(ROCKS[1], sp_r, _rock_tumble(sp_r, rng), _rock_scale(Vector3(3.0, 2.8, 2.6) * size_mul, rng), rng))
 
 func _sculpt_biome_walls(pieces: Array, shell: Dictionary, rng: RandomNumberGenerator, biome: String, zone_axis: float, main_angle: float, y: float, bay: int, spawn_angle: float) -> void:
 	var bspec: Dictionary = BIOME_SPECS[biome]
@@ -1805,7 +1817,8 @@ func _sculpt_biome_walls(pieces: Array, shell: Dictionary, rng: RandomNumberGene
 	if biome != "central_monolith" and biome != "void_chasm" and biome != "bar_spike_abyss" and biome != "balcony_chasm":
 		var strata_a := fposmod((zone_axis if strongly_asymmetric else main_angle) + rng.randf_range(-0.9, 0.9), TAU)
 		if y - 22.0 <= -40.0 or absf(_angle_diff(strata_a, spawn_angle)) >= 0.85:
-			pieces.append(_piece_v(ROCKS[1], _wall_point(shell, strata_a, y - 22.0, -4.0), Vector3(0.06, _yaw_radial(strata_a), 0.0), Vector3(4.0, 3.2, 3.2)))
+			var strata_r := _wall_point(shell, strata_a, y - 22.0, -4.0)
+			pieces.append(_rock_piece(ROCKS[1], strata_r, _rock_tumble(strata_r, rng), _rock_scale(Vector3(4.0, 3.2, 3.2), rng), rng))
 
 	# Whenever a center spike is active at this depth (decentral or retrofitted ring_ok biome),
 	# also sculpt craggy rock formations directly onto the INNER center spike cliff face!
@@ -1816,7 +1829,8 @@ func _sculpt_biome_walls(pieces: Array, shell: Dictionary, rng: RandomNumberGene
 				var ca := fposmod(main_angle + (float(ci) * 2.1) + rng.randf_range(-0.35, 0.35), TAU)
 				var cy := y - float(ci) * 14.0 + rng.randf_range(-4.0, 4.0)
 				if _core_radius(shell, ca, cy) >= 14.0:
-					pieces.append(_piece_v(ROCKS[(bay + ci) % ROCKS.size()], _core_point(shell, ca, cy, -3.5), Vector3(0.06, _yaw_radial(ca + PI), 0.0), Vector3(2.8, 3.2, 2.6)))
+					var core_r := _core_point(shell, ca, cy, -3.5)
+					pieces.append(_rock_piece(ROCKS[(bay + ci) % ROCKS.size()], core_r, _rock_tumble(core_r, rng), _rock_scale(Vector3(2.8, 3.2, 2.6), rng), rng))
 
 	# Whenever the cavern is actively slanting (diagonal, switchback, or circular-staircase helix) —
 	# for BOTH dedicated slant biomes AND retrofitted slant_ok biomes! — stamp horizontal climbable
@@ -2313,7 +2327,8 @@ func _bay_split_canyon(pieces: Array, shell: Dictionary, rng: RandomNumberGenera
 			var lip_b := _wall_point(shell, fposmod(la + 0.10, TAU), ly - 2.1, jut * 0.72)
 			_box_between(pieces, lip_a, lip_b, 4.4, 2.6, 0.03, 1.8)
 			if (bay + tier) % 2 == 0:
-				pieces.append(_piece_v(ROCKS[1], _wall_point(shell, la, ly - 5.5, -2.0), Vector3(0.08, _yaw_radial(la), 0.0), Vector3(2.2, 1.9, 2.0)))
+				var cant_r := _wall_point(shell, la, ly - 5.5, -2.0)
+				pieces.append(_rock_piece(ROCKS[1], cant_r, _rock_tumble(cant_r, rng), _rock_scale(Vector3(2.2, 1.9, 2.0), rng), rng))
 
 	_dress_structure(pieces, rng, safe_hi, safe_a, 24.0, 4, 0.06)
 	return safe_hi + Vector3(0.0, 0.8, 0.0)
@@ -3155,7 +3170,7 @@ func _hero_citadel_keep(pieces: Array, shell: Dictionary, rng: RandomNumberGener
 			_viaduct_span(pieces, rng, wall_hi, rim_hi + Vector3(0.0, 2.0, 0.0), 15.0, 6.0, true, 0.0)
 			pieces.append(_piece_v(GHOST_TOWERS[1], rim_lo + Vector3(0.0, -14.0, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(1.15, 1.25, 1.15)))
 		else:
-			pieces.append(_piece_v(BASTION, rim_lo + Vector3(0.0, -2.0, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(2.8, 2.6, 2.8)))
+			pieces.append(_piece_v(PROC_ZIGGURAT, rim_lo + Vector3(0.0, -3.2, 0.0), Vector3(0.0, _yaw_radial(a), 0.0), Vector3(2.2, 1.5, 2.2)))
 		pieces.append(_piece_v(RAMPS[3], rim_hi.lerp(rim_lo, 0.5) + Vector3(-sin(a) * 14.0, 0.0, cos(a) * 14.0), Vector3(0.0, _yaw_tangent(a), 0.0), Vector3(7.5, 5.5, 6.2)))
 		bonus_spots.append(rim_lo + Vector3(0.0, 1.0, 0.0))
 	return top_pt + Vector3(0.0, 0.9, 0.0)
@@ -3354,7 +3369,7 @@ func _hero_grand_balustrade(pieces: Array, shell: Dictionary, rng: RandomNumberG
 	var opp_pt := _core_point(shell, opp, y - 12.0, 22.0) if in_ring else _wall_point(shell, opp, y - 14.0, 32.0)
 	_box_between(pieces, _wall_point(shell, angle, y, -14.0) + Vector3(0.0, -4.0, 0.0), keep_pt + Vector3(0.0, -4.0, 0.0), 26.0, 8.0)
 	_box_between(pieces, (_core_point(shell, opp, y - 12.0, -10.0) if in_ring else _wall_point(shell, opp, y - 14.0, -14.0)) + Vector3(0.0, -4.0, 0.0), opp_pt + Vector3(0.0, -4.0, 0.0), 22.0, 7.5)
-	pieces.append(_piece_v(BASTION, keep_pt + Vector3(0.0, -5.0, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(2.8, 2.4, 2.8)))
+	pieces.append(_piece_v(PROC_ZIGGURAT, keep_pt + Vector3(0.0, -5.2, 0.0), Vector3(0.0, _yaw_radial(angle), 0.0), Vector3(2.4, 1.6, 2.4)))
 	_vault_arch(pieces, keep_pt, _yaw_radial(angle), 22.0, 1.2)
 	_grounded_brazier(pieces, keep_pt + Vector3(-sin(angle) * 7.5, 0.3, cos(angle) * 7.5), _yaw_radial(angle), "balcony_chasm", 2.5, 24.0)
 
@@ -3887,7 +3902,7 @@ func _dress_structure(pieces: Array, rng: RandomNumberGenerator, center: Vector3
 				elif _active_biome == "shattered_collapse":
 					pieces.append(_piece_v(STONE_SPHERE, pos, Vector3(tilt_x, yaw, tilt_z), Vector3.ONE * rng.randf_range(1.0, 1.6)))
 				else:
-					pieces.append(_piece_v(ROCKS[0], pos, Vector3(tilt_x, yaw, tilt_z), Vector3(rng.randf_range(1.3, 2.6), rng.randf_range(1.0, 2.2), rng.randf_range(1.3, 2.6))))
+					pieces.append(_rock_piece(ROCKS[0], pos, _rock_tumble(pos, rng), Vector3(rng.randf_range(1.3, 2.6), rng.randf_range(1.0, 2.2), rng.randf_range(1.3, 2.6)), rng))
 			3:
 				var br := rng.randf_range(3.5, 9.5)
 				var bpt := center + Vector3(cos(a) * br, -0.05, sin(a) * br)
@@ -4181,6 +4196,34 @@ func _yaw_tangent(angle: float) -> float:
 
 func _angle_diff(from_a: float, to_a: float) -> float:
 	return fposmod(to_a - from_a + PI, TAU) - PI
+
+func _rock_tumble(pos: Vector3, rng: RandomNumberGenerator = null) -> Vector3:
+	# Natural cave boulders rotate freely across all three axes so distinctive rock creases never repeat in unison.
+	if rng != null:
+		return Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
+	var h1 := fposmod(sin(pos.x * 12.9898 + pos.y * 78.233 + pos.z * 37.719) * 43758.5453, 1.0)
+	var h2 := fposmod(sin(pos.x * 39.346 + pos.y * 11.135 + pos.z * 83.155) * 24634.6345, 1.0)
+	var h3 := fposmod(sin(pos.x * 73.156 + pos.y * 52.235 + pos.z * 19.832) * 18463.2917, 1.0)
+	return Vector3(h1 * TAU, h2 * TAU, h3 * TAU)
+
+func _rock_scale(base: Vector3, rng: RandomNumberGenerator = null, pos: Vector3 = Vector3.ZERO) -> Vector3:
+	if rng != null:
+		return Vector3(base.x * rng.randf_range(0.84, 1.18), base.y * rng.randf_range(0.84, 1.18), base.z * rng.randf_range(0.84, 1.18))
+	var sx := 0.86 + 0.28 * fposmod(sin(pos.x * 19.19 + pos.z * 47.31) * 19283.17, 1.0)
+	var sy := 0.86 + 0.28 * fposmod(sin(pos.y * 31.73 + pos.x * 13.97) * 28173.43, 1.0)
+	var sz := 0.86 + 0.28 * fposmod(sin(pos.z * 23.41 + pos.y * 59.11) * 34917.29, 1.0)
+	return Vector3(base.x * sx, base.y * sy, base.z * sz)
+
+func _rock_piece(path: String, position: Vector3, rotation: Vector3, scale: Vector3, rng: RandomNumberGenerator = null) -> Dictionary:
+	var d := _piece_v(path, position, rotation, scale)
+	var flip: bool
+	if rng != null:
+		flip = rng.randf() < 0.5
+	else:
+		flip = fposmod(sin(position.x * 41.23 + position.y * 17.89 + position.z * 63.47) * 51827.31, 1.0) < 0.5
+	if flip:
+		d["mirror"] = true
+	return d
 
 func _resolve_mat(path: String, mat_override: String = "") -> String:
 	# Keep all standard native campaign meshes 100% untouched (original Wall_04 / Wall_05 / Rock / Roots / etc.).

@@ -130,6 +130,8 @@ var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _centipede_grace: Dictionary = {}
 var _packed_cache: Dictionary = {}
+var _mirrored_meshes: Dictionary = {}
+var _mirrored_shapes: Dictionary = {}
 var _blocks = null
 var _world_env: WorldEnvironment = null
 var _base_fog_density := 0.0017
@@ -650,7 +652,7 @@ func _spawn_piece(piece: Dictionary) -> void:
 	else:
 		var s = piece["scale"]
 		var scale_vec: Vector3 = s if s is Vector3 else Vector3.ONE * float(s)
-		node = _spawn_scene(path, piece["position"], piece["rotation"], scale_vec, self, mat_id)
+		node = _spawn_scene(path, piece["position"], piece["rotation"], scale_vec, self, mat_id, bool(piece.get("mirror", false)))
 		if node != null and (path.find("Shrub_01") != -1 or path.find("Corpse_") != -1):
 			_ground_props.append(node)
 	if node != null and piece.has("light") and piece["light"] is Dictionary:
@@ -932,17 +934,128 @@ func _spawn_transform(path: String, xform: Transform3D, mat_id: String = "") -> 
 	_finalize_native_piece(node, path, mat_id)
 	return node
 
-func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: Node = self, mat_id: String = "") -> Node3D:
+func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: Node = self, mat_id: String = "", mirror_x: bool = false) -> Node3D:
 	var packed := _load_packed(path)
 	if packed == null:
 		return null
 	var node: Node3D = packed.instantiate()
+	if mirror_x:
+		_apply_mirror_x(node)
 	parent.add_child(node)
 	node.position = pos
 	node.rotation = rot
 	node.scale = scale_val if scale_val is Vector3 else Vector3.ONE * float(scale_val)
 	_finalize_native_piece(node, path, mat_id)
 	return node
+
+func _apply_mirror_x(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		node.mesh = _get_mirrored_mesh(node.mesh)
+	elif node is CollisionShape3D and node.shape is ConcavePolygonShape3D:
+		node.shape = _get_mirrored_concave_shape(node.shape)
+	for child in node.get_children():
+		_apply_mirror_x(child)
+
+func _get_mirrored_mesh(src: Mesh) -> ArrayMesh:
+	if _mirrored_meshes.has(src):
+		return _mirrored_meshes[src]
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var prim: Mesh.PrimitiveType = (src as ArrayMesh).surface_get_primitive_type(s) if src is ArrayMesh else Mesh.PRIMITIVE_TRIANGLES
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for i in verts.size():
+			var v := verts[i]
+			verts[i] = Vector3(-v.x, v.y, v.z)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		if arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+			var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			for i in norms.size():
+				var n := norms[i]
+				norms[i] = Vector3(-n.x, n.y, n.z)
+			arrays[Mesh.ARRAY_NORMAL] = norms
+		if arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+			var tans: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+			var ti := 0
+			while ti + 3 < tans.size():
+				tans[ti] = -tans[ti]
+				tans[ti + 3] = -tans[ti + 3]
+				ti += 4
+			arrays[Mesh.ARRAY_TANGENT] = tans
+		if prim == Mesh.PRIMITIVE_TRIANGLES:
+			if arrays[Mesh.ARRAY_INDEX] is PackedInt32Array and (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() >= 3:
+				var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				var ii := 0
+				while ii + 2 < idx.size():
+					var tmp := idx[ii + 1]
+					idx[ii + 1] = idx[ii + 2]
+					idx[ii + 2] = tmp
+					ii += 3
+				arrays[Mesh.ARRAY_INDEX] = idx
+			else:
+				var vi := 0
+				while vi + 2 < verts.size():
+					var tv := verts[vi + 1]
+					verts[vi + 1] = verts[vi + 2]
+					verts[vi + 2] = tv
+					if arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+						var na: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+						var tn := na[vi + 1]
+						na[vi + 1] = na[vi + 2]
+						na[vi + 2] = tn
+						arrays[Mesh.ARRAY_NORMAL] = na
+					for uv_slot in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+						if arrays[uv_slot] is PackedVector2Array:
+							var uva: PackedVector2Array = arrays[uv_slot]
+							var tu := uva[vi + 1]
+							uva[vi + 1] = uva[vi + 2]
+							uva[vi + 2] = tu
+							arrays[uv_slot] = uva
+					if arrays[Mesh.ARRAY_COLOR] is PackedColorArray:
+						var ca: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+						var tc := ca[vi + 1]
+						ca[vi + 1] = ca[vi + 2]
+						ca[vi + 2] = tc
+						arrays[Mesh.ARRAY_COLOR] = ca
+					if arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+						var ta: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+						var b1 := (vi + 1) * 4
+						var b2 := (vi + 2) * 4
+						if b2 + 3 < ta.size():
+							for k in 4:
+								var tt := ta[b1 + k]
+								ta[b1 + k] = ta[b2 + k]
+								ta[b2 + k] = tt
+						arrays[Mesh.ARRAY_TANGENT] = ta
+					vi += 3
+				arrays[Mesh.ARRAY_VERTEX] = verts
+		out.add_surface_from_arrays(prim, arrays)
+		var mat := src.surface_get_material(s)
+		if mat != null:
+			out.surface_set_material(s, mat)
+	_mirrored_meshes[src] = out
+	return out
+
+func _get_mirrored_concave_shape(src: ConcavePolygonShape3D) -> ConcavePolygonShape3D:
+	if _mirrored_shapes.has(src):
+		return _mirrored_shapes[src]
+	var faces := src.get_faces()
+	var out_faces := PackedVector3Array()
+	out_faces.resize(faces.size())
+	var i := 0
+	while i + 2 < faces.size():
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		out_faces[i] = Vector3(-a.x, a.y, a.z)
+		out_faces[i + 1] = Vector3(-c.x, c.y, c.z)
+		out_faces[i + 2] = Vector3(-b.x, b.y, b.z)
+		i += 3
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = src.backface_collision
+	shape.set_faces(out_faces)
+	_mirrored_shapes[src] = shape
+	return shape
 
 func _set_piece_collision(node: Node) -> void:
 	if node is CollisionObject3D:
