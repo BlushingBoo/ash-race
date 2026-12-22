@@ -50,7 +50,12 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
 ### Option 3: Linux / Steam Deck (`install.sh`)
-1. Start **Idols of Ash** once through Steam (Proton), then quit, so the prefix and user folder are created.
+
+> **Important (Linux / Steam Deck):**
+> - **Switch Steam to the Windows build via Proton first:** *Idols of Ash* ships a default native Linux build, which `install.sh` currently does **not** auto-detect if Steam is using the Linux runtime. In Steam, open the game's **Properties → Compatibility**, check **Force the use of a specific Steam Play compatibility tool**, and select **Proton**. Let Steam redownload the Windows build, then launch it **once** (and quit) so the Proton prefix is created.
+> - **MicroSD card + internal storage (`compatdata`):** On Steam Deck, if *Idols of Ash* is installed on a microSD card, Steam often stores its Proton `compatdata/<APPID>/` prefix on **internal storage** (`~/.local/share/Steam/steamapps/compatdata/<APPID>/`) instead of on the microSD card. Older versions of `install.sh` (including `v1.0.0`) assumed `compatdata` was on the same drive as the game and could create an unused folder on the microSD card. If the script doesn't place the files in the active prefix, copy the 6 `.gd` scripts manually into the real `compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/` folder on internal storage (while keeping `override.cfg` next to `idols_of_ash.exe`).
+
+1. Switch **Idols of Ash** to **Proton** in Steam (see above), start it once, then quit, so the prefix and user folder are created.
 2. Extract `AshRace-v1.0.0-linux.tar.gz` and run:
    ```bash
    bash install.sh
@@ -58,7 +63,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
    *(On Steam Deck, switch to Desktop Mode and run it in Konsole.)*
 3. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
-The script searches standard Steam and Flatpak paths plus `libraryfolders.vdf`, detects the game's AppID from `appmanifest_*.acf`, copies all 6 scripts into the Proton prefix (`compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/`) — or `~/.local/share/godot/app_userdata/Idols of Ash/ash_race/` for a native build — and safely updates `override.cfg`.
+The script searches standard Steam and Flatpak paths plus `libraryfolders.vdf`, detects the game's AppID from `appmanifest_*.acf`, locates the existing Proton prefix across all Steam libraries (`compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/`) — or `~/.local/share/godot/app_userdata/Idols of Ash/ash_race/` if a native build is used — and safely updates `override.cfg`.
 
 The scripts (`race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, `race_ui.gd`, and `race_blocks.gd`) are installed to:
 

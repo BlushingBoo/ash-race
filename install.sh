@@ -68,17 +68,31 @@ find_proton_dest() {
   steamapps="$(cd "$game_dir/../.." && pwd)"
   [[ -d "$steamapps" ]] || return 1
 
-  local manifest appid
+  local manifest appid=""
   for manifest in "$steamapps"/appmanifest_*.acf; do
     [[ -f "$manifest" ]] || continue
     if grep -qiE '"installdir"[[:space:]]+"IdolsOfAsh"' "$manifest"; then
       appid="$(grep -oE '"appid"[[:space:]]+"[0-9]+"' "$manifest" | head -n1 | grep -oE '[0-9]+')"
-      if [[ -n "$appid" ]]; then
-        echo "$steamapps/compatdata/$appid/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race"
-        return 0
-      fi
+      [[ -n "$appid" ]] && break
     fi
   done
+  [[ -n "$appid" ]] || return 1
+
+  local sub="compatdata/$appid/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race"
+  # Check the game's own library first, then all other Steam roots (e.g. Steam Deck microSD game + internal compatdata).
+  if [[ -d "$steamapps/compatdata/$appid/pfx" ]]; then
+    echo "$steamapps/$sub"
+    return 0
+  fi
+
+  local root
+  while IFS= read -r root; do
+    if [[ -d "$root/steamapps/compatdata/$appid/pfx" ]]; then
+      echo "$root/steamapps/$sub"
+      return 0
+    fi
+  done < <(find_steam_roots)
+
   return 1
 }
 
