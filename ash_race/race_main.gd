@@ -791,6 +791,13 @@ func _intercept_heal_toast(climber: Node) -> void:
 	if saved_lbl is CanvasItem and saved_lbl.visible:
 		saved_lbl.visible = false
 		saved_lbl.modulate.a = 0.0
+	# Hide native campaign/sandbox corner labels so Ash Race's top-right and bottom-left HUD never overlap them.
+	var upper_right := hud_node.get_node_or_null("UpperRightInfoSection")
+	if upper_right is CanvasItem and upper_right.visible:
+		upper_right.visible = false
+	var sandbox_box := hud_node.get_node_or_null("VBoxContainer")
+	if sandbox_box is CanvasItem and sandbox_box.get_node_or_null("SandboxSettings") != null and sandbox_box.visible:
+		sandbox_box.visible = false
 
 func _compute_live_rankings() -> Dictionary:
 	var my_id := 1 if (practice_run or not net.connected) else multiplayer.get_unique_id()
@@ -1123,6 +1130,18 @@ func _update_race_hud(prefix: String) -> void:
 				break
 	ui.show_hud(_hud_text(prefix, ranking, my_rank), show_race_hud)
 	ui.set_rank_badge(local_role == "climber", my_rank, racers.size(), local_conceded or local_forfeited)
+	var show_climber_hud := local_role == "climber" and not spectating
+	if show_climber_hud:
+		var cur_depth := 0.0
+		if Game.climber and is_instance_valid(Game.climber):
+			cur_depth = maxf(0.0, -Game.climber.global_position.y)
+		var cp_depth := local_checkpoint_depth
+		if _is_team_rush():
+			cp_depth = maxf(cp_depth, float(net.team_checkpoints.get(local_team % 2, {}).get("depth", 0.0)))
+		var used_deaths := int(net.team_deaths.get(local_team % 2, 0)) if (_is_team_rush() and race_lives > 0) else deaths
+		ui.set_climber_hud(true, cur_depth, cp_depth, race_time, race_lives, used_deaths, _is_team_rush())
+	else:
+		ui.set_climber_hud(false)
 
 func _hud_text(prefix: String, ranking: Dictionary = {}, my_rank: int = -1) -> String:
 	var depth := 0.0
@@ -1279,7 +1298,10 @@ func _update_progress_graph(delta: float, world: Node) -> void:
 		active_cp_depth = local_checkpoint_depth
 		if _is_team_rush():
 			active_cp_depth = maxf(active_cp_depth, float(net.team_checkpoints.get(local_team % 2, {}).get("depth", 0.0)))
-	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode, active_cp_depth)
+	var local_spec_depth := -1.0
+	if spectating and spectate_camera != null and is_instance_valid(spectate_camera):
+		local_spec_depth = maxf(0.0, -spectate_camera.global_position.y)
+	ui.set_progress_graph(true, total_depth, cp_depths, entries, race_team_mode, active_cp_depth, local_spec_depth)
 
 func _sample_local_rope(climber: Node3D) -> Dictionary:
 	var empty := {
@@ -1346,10 +1368,7 @@ func _sync_and_draw_ghosts(delta: float, climber: Node3D) -> void:
 		var pos := Vector3.ZERO
 		var yaw := 0.0
 		var depth := local_forfeit_depth if local_forfeited else 0.0
-		if spectating and spectate_camera and is_instance_valid(spectate_camera):
-			pos = spectate_camera.global_position
-			yaw = spectate_yaw
-		elif climber and is_instance_valid(climber):
+		if not spectating and climber and is_instance_valid(climber):
 			pos = climber.global_position
 			yaw = climber.global_rotation.y
 			if not local_forfeited:

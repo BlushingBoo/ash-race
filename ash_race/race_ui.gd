@@ -53,6 +53,14 @@ var _last_displayed_rank: int = -1
 var _rank_pop_timer: float = 0.0
 const RANK_POP_DURATION := 0.26
 
+var depth_hud: VBoxContainer
+var depth_current_label: Label
+var depth_checkpoint_label: Label
+
+var top_right_hud: VBoxContainer
+var timer_label: Label
+var lives_deaths_label: Label
+
 var menu_panel: PanelContainer
 var lobby_box: Control
 var results_box: Control
@@ -345,6 +353,98 @@ func _ready() -> void:
 	rank_side.add_child(rank_total_label)
 
 	hud_root.add_child(rank_badge)
+
+	# Bottom-left climber depth (yellow) and checkpoint depth (blue), matching Tab scorecard colors.
+	depth_hud = VBoxContainer.new()
+	depth_hud.name = "DepthHud"
+	depth_hud.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	depth_hud.grow_horizontal = Control.GROW_DIRECTION_END
+	depth_hud.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	depth_hud.offset_left = 10
+	depth_hud.offset_top = -46
+	depth_hud.offset_right = 150
+	depth_hud.offset_bottom = -8
+	depth_hud.alignment = BoxContainer.ALIGNMENT_END
+	depth_hud.add_theme_constant_override("separation", -2)
+	depth_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	depth_hud.visible = false
+
+	depth_current_label = Label.new()
+	depth_current_label.text = "0m"
+	if _bold_font:
+		depth_current_label.add_theme_font_override("font", _bold_font)
+	depth_current_label.add_theme_font_size_override("font_size", 21)
+	depth_current_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.62, 1.0))
+	depth_current_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
+	depth_current_label.add_theme_constant_override("outline_size", 4)
+	depth_current_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	depth_current_label.add_theme_constant_override("shadow_offset_x", 1)
+	depth_current_label.add_theme_constant_override("shadow_offset_y", 2)
+	depth_current_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	depth_hud.add_child(depth_current_label)
+
+	depth_checkpoint_label = Label.new()
+	depth_checkpoint_label.text = "0m"
+	if _bold_font:
+		depth_checkpoint_label.add_theme_font_override("font", _bold_font)
+	depth_checkpoint_label.add_theme_font_size_override("font_size", 13)
+	depth_checkpoint_label.add_theme_color_override("font_color", Color(0.60, 0.88, 0.96, 1.0))
+	depth_checkpoint_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.04, 0.96))
+	depth_checkpoint_label.add_theme_constant_override("outline_size", 3)
+	depth_checkpoint_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.82))
+	depth_checkpoint_label.add_theme_constant_override("shadow_offset_x", 1)
+	depth_checkpoint_label.add_theme_constant_override("shadow_offset_y", 1)
+	depth_checkpoint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	depth_hud.add_child(depth_checkpoint_label)
+
+	hud_root.add_child(depth_hud)
+
+	# Top-right climber timer and lives (or deaths when lives are unlimited).
+	top_right_hud = VBoxContainer.new()
+	top_right_hud.name = "TopRightHud"
+	top_right_hud.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	top_right_hud.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_right_hud.grow_vertical = Control.GROW_DIRECTION_END
+	top_right_hud.offset_left = -160
+	top_right_hud.offset_top = 8
+	top_right_hud.offset_right = -10
+	top_right_hud.offset_bottom = 48
+	top_right_hud.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top_right_hud.add_theme_constant_override("separation", 0)
+	top_right_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_right_hud.visible = false
+
+	timer_label = Label.new()
+	timer_label.text = "00:00:00.00"
+	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if _bold_font:
+		timer_label.add_theme_font_override("font", _bold_font)
+	timer_label.add_theme_font_size_override("font_size", 15)
+	timer_label.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84, 1.0))
+	timer_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
+	timer_label.add_theme_constant_override("outline_size", 3)
+	timer_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	timer_label.add_theme_constant_override("shadow_offset_x", 1)
+	timer_label.add_theme_constant_override("shadow_offset_y", 1)
+	timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_right_hud.add_child(timer_label)
+
+	lives_deaths_label = Label.new()
+	lives_deaths_label.text = "DEATHS 0"
+	lives_deaths_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if _bold_font:
+		lives_deaths_label.add_theme_font_override("font", _bold_font)
+	lives_deaths_label.add_theme_font_size_override("font_size", 12)
+	lives_deaths_label.add_theme_color_override("font_color", Color(0.86, 0.80, 0.74, 1.0))
+	lives_deaths_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
+	lives_deaths_label.add_theme_constant_override("outline_size", 3)
+	lives_deaths_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.82))
+	lives_deaths_label.add_theme_constant_override("shadow_offset_x", 1)
+	lives_deaths_label.add_theme_constant_override("shadow_offset_y", 1)
+	lives_deaths_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_right_hud.add_child(lives_deaths_label)
+
+	hud_root.add_child(top_right_hud)
 
 	# Lobby / Results menu panel (full-screen native Sandbox-style black screen in menu, compact overlay for in-race results).
 	menu_panel = PanelContainer.new()
@@ -738,6 +838,12 @@ func show_menu(status_text: String, body_text: String) -> void:
 	spectator_hint.visible = false
 	if progress_graph:
 		progress_graph.visible = false
+	if rank_badge:
+		rank_badge.visible = false
+	if depth_hud:
+		depth_hud.visible = false
+	if top_right_hud:
+		top_right_hud.visible = false
 	var bg_full := StyleBoxFlat.new()
 	bg_full.bg_color = Color(0.0, 0.0, 0.0, 1.0)
 	bg_full.set_content_margin_all(0)
@@ -793,6 +899,37 @@ func set_rank_badge(show: bool, rank: int = 0, total: int = 0, is_out: bool = fa
 		_rank_pop_timer = RANK_POP_DURATION
 	_last_displayed_rank = rank
 
+func set_climber_hud(show: bool, current_depth: float = 0.0, checkpoint_depth: float = 0.0, elapsed_time: float = 0.0, lives_limit: int = 0, used_deaths: int = 0, is_team_lives: bool = false) -> void:
+	var should_show := show and not menu_panel.visible
+	if depth_hud:
+		depth_hud.visible = should_show
+	if top_right_hud:
+		top_right_hud.visible = should_show
+	if not should_show:
+		return
+	if depth_current_label:
+		depth_current_label.text = "%dm" % int(maxf(0.0, current_depth))
+	if depth_checkpoint_label:
+		depth_checkpoint_label.text = "%dm" % int(maxf(0.0, checkpoint_depth))
+	if timer_label:
+		timer_label.text = format_time(elapsed_time)
+	if lives_deaths_label:
+		if lives_limit > 0:
+			var remaining := maxi(0, lives_limit - used_deaths)
+			var prefix := "TEAM LIVES" if is_team_lives else "LIVES"
+			lives_deaths_label.text = "%s %d/%d" % [prefix, remaining, lives_limit]
+			var lcol: Color
+			if remaining <= 0:
+				lcol = Color(1.0, 0.38, 0.34, 1.0)
+			elif remaining == 1:
+				lcol = Color(1.0, 0.58, 0.34, 1.0)
+			else:
+				lcol = Color(0.96, 0.88, 0.72, 1.0)
+			lives_deaths_label.add_theme_color_override("font_color", lcol)
+		else:
+			lives_deaths_label.text = "DEATHS %d" % maxi(0, used_deaths)
+			lives_deaths_label.add_theme_color_override("font_color", Color(0.86, 0.80, 0.74, 1.0))
+
 func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool = false) -> void:
 	visible = true
 	hud.visible = false
@@ -801,6 +938,10 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 		progress_graph.visible = false
 	if rank_badge:
 		rank_badge.visible = false
+	if depth_hud:
+		depth_hud.visible = false
+	if top_right_hud:
+		top_right_hud.visible = false
 	var bg_res := StyleBoxFlat.new()
 	bg_res.bg_color = Color(0.02, 0.02, 0.02, 0.94)
 	bg_res.border_color = Color(0.58, 0.0, 0.0, 0.9)
@@ -829,13 +970,13 @@ func set_spectator_hint(show: bool, text: String = "") -> void:
 	if show:
 		spectator_hint_label.text = text
 
-func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_depths: Array = [], entries: Array = [], is_team_mode: bool = false, local_cp_depth: float = -1.0) -> void:
+func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_depths: Array = [], entries: Array = [], is_team_mode: bool = false, local_cp_depth: float = -1.0, local_spectator_depth: float = -1.0) -> void:
 	if progress_graph == null:
 		return
 	progress_graph.visible = show
 	if not show:
 		return
-	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode, local_cp_depth)
+	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode, local_cp_depth, local_spectator_depth)
 
 func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "") -> void:
 	scorecard_panel.visible = show
@@ -987,6 +1128,10 @@ func hide_all() -> void:
 	if rank_badge:
 		rank_badge.visible = false
 		rank_badge.scale = Vector2.ONE
+	if depth_hud:
+		depth_hud.visible = false
+	if top_right_hud:
+		top_right_hud.visible = false
 	_last_displayed_rank = -1
 	_rank_pop_timer = 0.0
 	toast_label.visible = false
@@ -1117,19 +1262,22 @@ class ProgressGraphControl extends Control:
 	]
 	const CHECKPOINT_ARROW_COLOR := Color(0.45, 0.92, 0.88, 0.96)
 	const LOCAL_ARROW_COLOR := Color(0.96, 0.95, 0.92, 0.96)
+	const SPECTATOR_DOT_COLOR := Color(0.92, 0.95, 1.0, 0.98)
 
 	var _total_depth: float = 2500.0
 	var _checkpoint_depths: Array = []
 	var _entries: Array = []
 	var _team_mode: bool = false
 	var _local_cp_depth: float = -1.0
+	var _local_spectator_depth: float = -1.0
 
-	func update_data(total_depth: float, checkpoint_depths: Array, entries: Array, is_team_mode: bool, local_cp_depth: float = -1.0) -> void:
+	func update_data(total_depth: float, checkpoint_depths: Array, entries: Array, is_team_mode: bool, local_cp_depth: float = -1.0, local_spectator_depth: float = -1.0) -> void:
 		_total_depth = maxf(1.0, total_depth)
 		_checkpoint_depths = checkpoint_depths
 		_entries = entries
 		_team_mode = is_team_mode
 		_local_cp_depth = local_cp_depth
+		_local_spectator_depth = local_spectator_depth
 		queue_redraw()
 
 	func _ring_color_for_entry(e: Dictionary) -> Color:
@@ -1188,45 +1336,62 @@ class ProgressGraphControl extends Control:
 				PackedColorArray([CHECKPOINT_ARROW_COLOR])
 			)
 
-		if _entries.is_empty():
-			return
+		var has_local_spec := _local_spectator_depth >= 0.0
 
 		# Draw rival dots first, then local player dot on top so you're always easy to spot.
-		for pass_local in [false, true]:
-			for e in _entries:
-				var is_loc := bool(e.get("local", false))
-				if is_loc != pass_local:
-					continue
-				var is_fin := bool(e.get("finished", false))
-				var is_out := bool(e.get("conceded", false)) or bool(e.get("forfeited", false))
-				var d := _total_depth if is_fin else float(e.get("depth", 0.0))
-				var ratio := clampf(d / _total_depth, 0.0, 1.0)
-				var center := Vector2(track_x, track_top + ratio * track_h)
-				var base_col: Color = e.get("color", Color(0.92, 0.86, 0.74))
+		if not _entries.is_empty():
+			for pass_local in [false, true]:
+				for e in _entries:
+					var is_loc := bool(e.get("local", false))
+					if is_loc != pass_local:
+						continue
+					var is_fin := bool(e.get("finished", false))
+					var is_out := bool(e.get("conceded", false)) or bool(e.get("forfeited", false))
+					var d := _total_depth if is_fin else float(e.get("depth", 0.0))
+					var ratio := clampf(d / _total_depth, 0.0, 1.0)
+					var center := Vector2(track_x, track_top + ratio * track_h)
+					var base_col: Color = e.get("color", Color(0.92, 0.86, 0.74))
 
-				if is_out:
-					var mcol := Color(0.68, 0.56, 0.54, 0.85)
-					draw_line(center + Vector2(-2.5, -2.5), center + Vector2(2.5, 2.5), mcol, 1.3, true)
-					draw_line(center + Vector2(-2.5, 2.5), center + Vector2(2.5, -2.5), mcol, 1.3, true)
-					continue
+					if is_out:
+						var mcol := Color(0.68, 0.56, 0.54, 0.85)
+						draw_line(center + Vector2(-2.5, -2.5), center + Vector2(2.5, 2.5), mcol, 1.3, true)
+						draw_line(center + Vector2(-2.5, 2.5), center + Vector2(2.5, -2.5), mcol, 1.3, true)
+						continue
 
-				var radius := 3.6 if pass_local else 3.3
-				var ring_col := _ring_color_for_entry(e)
-				if ring_col.a > 0.0:
-					draw_circle(center, radius + 2.0, Color(0.02, 0.02, 0.02, 0.92))
-					draw_circle(center, radius + 1.1, ring_col)
-					draw_circle(center, radius - 0.1, base_col)
-				else:
-					draw_circle(center, radius + 1.0, Color(0.02, 0.02, 0.02, 0.92))
-					draw_circle(center, radius, base_col)
+					var radius := 3.6 if pass_local else 3.3
+					var ring_col := _ring_color_for_entry(e)
+					if ring_col.a > 0.0:
+						draw_circle(center, radius + 2.0, Color(0.02, 0.02, 0.02, 0.92))
+						draw_circle(center, radius + 1.1, ring_col)
+						draw_circle(center, radius - 0.1, base_col)
+					else:
+						draw_circle(center, radius + 1.0, Color(0.02, 0.02, 0.02, 0.92))
+						draw_circle(center, radius, base_col)
 
-				if pass_local:
-					var tip := Vector2(track_x + 6.0, center.y)
-					draw_polygon(
-						PackedVector2Array([tip + Vector2(-1.0, 0.0), tip + Vector2(5.0, -3.6), tip + Vector2(5.0, 3.6)]),
-						PackedColorArray([Color(0.02, 0.02, 0.02, 0.85)])
-					)
-					draw_polygon(
-						PackedVector2Array([tip, tip + Vector2(4.0, -2.6), tip + Vector2(4.0, 2.6)]),
-						PackedColorArray([LOCAL_ARROW_COLOR])
-					)
+					if pass_local and not has_local_spec:
+						var tip := Vector2(track_x + 6.0, center.y)
+						draw_polygon(
+							PackedVector2Array([tip + Vector2(-1.0, 0.0), tip + Vector2(5.0, -3.6), tip + Vector2(5.0, 3.6)]),
+							PackedColorArray([Color(0.02, 0.02, 0.02, 0.85)])
+						)
+						draw_polygon(
+							PackedVector2Array([tip, tip + Vector2(4.0, -2.6), tip + Vector2(4.0, 2.6)]),
+							PackedColorArray([LOCAL_ARROW_COLOR])
+						)
+
+		# Local-only spectator position dot on the track (never broadcast to other players or spectators).
+		if has_local_spec:
+			var s_ratio := clampf(_local_spectator_depth / _total_depth, 0.0, 1.0)
+			var s_center := Vector2(track_x, track_top + s_ratio * track_h)
+			draw_circle(s_center, 4.6, Color(0.02, 0.02, 0.02, 0.92))
+			draw_circle(s_center, 3.5, SPECTATOR_DOT_COLOR)
+			draw_circle(s_center, 1.6, Color(0.16, 0.20, 0.28, 0.95))
+			var s_tip := Vector2(track_x + 6.0, s_center.y)
+			draw_polygon(
+				PackedVector2Array([s_tip + Vector2(-1.0, 0.0), s_tip + Vector2(5.0, -3.6), s_tip + Vector2(5.0, 3.6)]),
+				PackedColorArray([Color(0.02, 0.02, 0.02, 0.85)])
+			)
+			draw_polygon(
+				PackedVector2Array([s_tip, s_tip + Vector2(4.0, -2.6), s_tip + Vector2(4.0, 2.6)]),
+				PackedColorArray([LOCAL_ARROW_COLOR])
+			)
