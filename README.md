@@ -8,8 +8,9 @@ Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It 
 
 Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-race/releases/latest):
 
-- **[AshRace-v1.0.0-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-Setup.exe)** — *(Recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
-- **[AshRace-v1.0.0.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0.zip)** — Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.0.0-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **[AshRace-v1.0.0.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.0.0-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
 
 ## What the mod adds
 
@@ -48,6 +49,17 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 3. Run `install.bat`. It will automatically locate your Steam `IdolsOfAsh` folder. If Steam isn't detected, copy `install.bat`, `override.cfg`, and the `ash_race` folder next to `idols_of_ash.exe` and run `install.bat` again.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
+### Option 3: Linux / Steam Deck (`install.sh`)
+1. Start **Idols of Ash** once through Steam (Proton), then quit, so the prefix and user folder are created.
+2. Extract `AshRace-v1.0.0-linux.tar.gz` and run:
+   ```bash
+   bash install.sh
+   ```
+   *(On Steam Deck, switch to Desktop Mode and run it in Konsole.)*
+3. Start **Idols of Ash** and open **ASH RACE** from the main menu.
+
+The script searches standard Steam and Flatpak paths plus `libraryfolders.vdf`, detects the game's AppID from `appmanifest_*.acf`, copies all 6 scripts into the Proton prefix (`compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/`) — or `~/.local/share/godot/app_userdata/Idols of Ash/ash_race/` for a native build — and safely updates `override.cfg`.
+
 The scripts (`race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, `race_ui.gd`, and `race_blocks.gd`) are installed to:
 
 ```text
@@ -60,6 +72,7 @@ and `override.cfg` is placed or updated next to `idols_of_ash.exe`. If you alrea
 
 - **If installed via Setup EXE:** Uninstall **Ash Race** from Windows **Installed apps** (removes the scripts and cleans up `override.cfg`).
 - **If installed via ZIP:** Delete `override.cfg` next to `idols_of_ash.exe` (or remove just the `AshRace=` line if you share it with another mod), and optionally delete `%APPDATA%\Godot\app_userdata\Idols of Ash\ash_race\`.
+- **If installed via Linux `install.sh`:** Run `bash install.sh --uninstall`.
 
 ## Play
 

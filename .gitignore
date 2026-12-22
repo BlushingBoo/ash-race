@@ -4,6 +4,7 @@
 *.dll
 *.7z
 *.zip
+*.tar.gz
 /dist/
 /game/
 /idols-src/
