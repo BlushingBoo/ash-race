@@ -12,6 +12,8 @@ signal team_peer_eliminated(peer_id: int, player_name: String, team: int, checkp
 signal team_eliminated(team: int, checkpoint_depth: float, survival_time: float)
 signal net_error(message: String)
 signal peer_left(peer_id: int)
+signal leaderboard_loaded(board_name: String, entries: Array, status_text: String)
+signal leaderboard_submitted(board_name: String, success: bool, score_ms: int, global_rank: int, score_changed: bool)
 
 const DEFAULT_PORT := 24567
 const MAX_PLAYERS := 12
@@ -57,6 +59,10 @@ var _searching := false
 var _announced_finishers: Dictionary = {}
 var _announced_conceders: Dictionary = {}
 var _host_race_time: float = 0.0
+var _lb_handles: Dictionary = {}
+var _lb_handle_to_name: Dictionary = {}
+var _lb_queue: Array = []
+var _lb_active: Dictionary = {}
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -79,6 +85,12 @@ func bind_steam(steam_api: Object) -> void:
 		steam.lobby_match_list.connect(_on_lobby_match_list)
 	if steam.has_signal("join_requested") and not steam.join_requested.is_connected(_on_join_requested):
 		steam.join_requested.connect(_on_join_requested)
+	if steam.has_signal("leaderboard_find_result") and not steam.leaderboard_find_result.is_connected(_on_leaderboard_find_result):
+		steam.leaderboard_find_result.connect(_on_leaderboard_find_result)
+	if steam.has_signal("leaderboard_scores_downloaded") and not steam.leaderboard_scores_downloaded.is_connected(_on_leaderboard_scores_downloaded):
+		steam.leaderboard_scores_downloaded.connect(_on_leaderboard_scores_downloaded)
+	if steam.has_signal("leaderboard_score_uploaded") and not steam.leaderboard_score_uploaded.is_connected(_on_leaderboard_score_uploaded):
+		steam.leaderboard_score_uploaded.connect(_on_leaderboard_score_uploaded)
 	_check_cmdline_lobby_invite()
 
 func pump() -> void:
@@ -958,3 +970,136 @@ func rpc_sync_team_finished(finished_map: Dictionary) -> void:
 		clean_map[int(k)] = finished_map[k]
 	team_finished = clean_map
 	standings_updated.emit()
+
+func _steam_const(prop_name: String, fallback: int) -> int:
+	if steam != null:
+		var val = steam.get(prop_name)
+		if val is int:
+			return int(val)
+	return fallback
+
+func _local_steam_id() -> int:
+	if steam_available and steam != null and steam.has_method("getSteamID"):
+		return int(steam.getSteamID())
+	return 0
+
+func fetch_leaderboard(board_name: String, scope: String = "global") -> void:
+	if not steam_available or steam == null or not steam.has_method("findOrCreateLeaderboard") or not steam.has_method("downloadLeaderboardEntries"):
+		leaderboard_loaded.emit(board_name, [], "Steam is offline — Quick Start still works locally.")
+		return
+	# Drop older queued downloads so rapid tab switching stays snappy.
+	var kept: Array = []
+	for item in _lb_queue:
+		if String(item.get("action", "")) != "download":
+			kept.append(item)
+	_lb_queue = kept
+	_lb_queue.append({
+		"action": "download",
+		"board": board_name,
+		"scope": scope,
+	})
+	_pump_leaderboard_queue()
+
+func submit_leaderboard_score(board_name: String, score_ms: int) -> void:
+	if not steam_available or steam == null or not steam.has_method("findOrCreateLeaderboard") or not steam.has_method("uploadLeaderboardScore"):
+		leaderboard_submitted.emit(board_name, false, score_ms, 0, false)
+		return
+	_lb_queue.append({
+		"action": "upload",
+		"board": board_name,
+		"score_ms": maxi(1, score_ms),
+	})
+	_pump_leaderboard_queue()
+
+func _pump_leaderboard_queue() -> void:
+	if not _lb_active.is_empty() or _lb_queue.is_empty():
+		return
+	_lb_active = _lb_queue.pop_front()
+	var board_name: String = String(_lb_active.get("board", ""))
+	if _lb_handles.has(board_name):
+		_execute_active_leaderboard_op(int(_lb_handles[board_name]))
+		return
+	var sort_asc := _steam_const("LEADERBOARD_SORT_METHOD_ASCENDING", 1)
+	var disp_ms := _steam_const("LEADERBOARD_DISPLAY_TYPE_TIME_MILLISECONDS", 3)
+	steam.findOrCreateLeaderboard(board_name, sort_asc, disp_ms)
+
+func _execute_active_leaderboard_op(handle: int) -> void:
+	var action: String = String(_lb_active.get("action", ""))
+	if action == "upload":
+		var score_ms: int = int(_lb_active.get("score_ms", 1))
+		steam.uploadLeaderboardScore(score_ms, true, PackedInt32Array(), handle)
+	elif action == "download":
+		var scope: String = String(_lb_active.get("scope", "global"))
+		var req_type := _steam_const("LEADERBOARD_DATA_REQUEST_GLOBAL", 0)
+		var start_idx := 1
+		var end_idx := 20
+		if scope == "friends":
+			req_type = _steam_const("LEADERBOARD_DATA_REQUEST_FRIENDS", 2)
+		elif scope == "around":
+			req_type = _steam_const("LEADERBOARD_DATA_REQUEST_GLOBAL_AROUND_USER", 1)
+			start_idx = -6
+			end_idx = 6
+		steam.downloadLeaderboardEntries(start_idx, end_idx, req_type, handle)
+	else:
+		_lb_active = {}
+		_pump_leaderboard_queue()
+
+func _on_leaderboard_find_result(handle: int, found: int) -> void:
+	if _lb_active.is_empty():
+		return
+	var board_name: String = String(_lb_active.get("board", ""))
+	var action: String = String(_lb_active.get("action", ""))
+	if found != 1 or handle == 0:
+		var failed_score_ms := int(_lb_active.get("score_ms", 0))
+		_lb_active = {}
+		if action == "upload":
+			leaderboard_submitted.emit(board_name, false, failed_score_ms, 0, false)
+		else:
+			leaderboard_loaded.emit(board_name, [], "Steam leaderboard unavailable for this build.")
+		_pump_leaderboard_queue()
+		return
+	_lb_handles[board_name] = handle
+	_lb_handle_to_name[handle] = board_name
+	_execute_active_leaderboard_op(handle)
+
+func _on_leaderboard_scores_downloaded(_message: String, handle: int, result: Array) -> void:
+	var board_name: String = String(_lb_handle_to_name.get(handle, _lb_active.get("board", "")))
+	var my_sid := _local_steam_id()
+	var entries: Array = []
+	for raw in result:
+		if not (raw is Dictionary):
+			continue
+		var sid: int = int(raw.get("steam_id", 0))
+		var rank: int = int(raw.get("global_rank", 0))
+		var score_ms: int = int(raw.get("score", 0))
+		var pname := ""
+		if sid == my_sid and my_sid != 0:
+			pname = local_name()
+		elif sid != 0 and steam != null and steam.has_method("getFriendPersonaName"):
+			pname = String(steam.getFriendPersonaName(sid))
+			if (pname == "" or pname == "[unknown]") and steam.has_method("requestUserInformation"):
+				steam.requestUserInformation(sid, true)
+		if pname == "" or pname == "[unknown]":
+			pname = "Climber #%d" % (sid % 10000) if sid != 0 else "Climber"
+		entries.append({
+			"rank": rank,
+			"steam_id": sid,
+			"name": pname,
+			"score_ms": score_ms,
+			"local": (my_sid != 0 and sid == my_sid),
+		})
+	var status_msg := "" if not entries.is_empty() else "No times recorded yet — be the first!"
+	if String(_lb_active.get("action", "")) == "download":
+		_lb_active = {}
+	leaderboard_loaded.emit(board_name, entries, status_msg)
+	_pump_leaderboard_queue()
+
+func _on_leaderboard_score_uploaded(success: int, handle: int, this_score: Dictionary) -> void:
+	var board_name: String = String(_lb_handle_to_name.get(handle, _lb_active.get("board", "")))
+	var score_ms: int = int(this_score.get("score", _lb_active.get("score_ms", 0)))
+	var rank: int = int(this_score.get("global_rank", 0))
+	var changed: bool = bool(this_score.get("score_changed", false))
+	if String(_lb_active.get("action", "")) == "upload":
+		_lb_active = {}
+	leaderboard_submitted.emit(board_name, success == 1, score_ms, rank, changed)
+	_pump_leaderboard_queue()

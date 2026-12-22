@@ -22,6 +22,12 @@ signal return_to_lobby
 signal spectate_requested
 signal close_results
 signal back_requested
+signal challenge_preset_selected(kind: String)
+signal challenge_tab_selected(kind: String)
+signal challenge_scope_selected(scope: String)
+signal challenge_refresh
+signal challenge_quick_start(kind: String)
+signal challenge_closed
 
 var hud_root: Control
 var hud: Label
@@ -40,6 +46,7 @@ var spectator_hint_label: Label
 
 var scorecard_panel: PanelContainer
 var scorecard_title: Label
+var scorecard_timer: TabularTimerControl
 var scorecard_teams: Label
 var scorecard_rows_box: VBoxContainer
 var scorecard_footer: Label
@@ -73,6 +80,15 @@ var seed_edit: LineEdit
 var reroll_button: Button
 var difficulty_buttons: Dictionary = {}
 var length_buttons: Dictionary = {}
+var challenge_preset_buttons: Dictionary = {}
+var challenge_panel: PanelContainer
+var challenge_tab_buttons: Dictionary = {}
+var challenge_scope_buttons: Dictionary = {}
+var challenge_meta_label: Label
+var challenge_status_label: Label
+var challenge_rows_box: VBoxContainer
+var challenge_start_button: Button
+var _active_challenge_tab: String = "daily"
 var mode_button: Button
 var lives_slider: HSlider
 var lives_value_label: Label
@@ -143,8 +159,8 @@ func _ready() -> void:
 	add_child(hud_root)
 
 	hud = Label.new()
-	hud.position = Vector2(10, 44)
-	hud.add_theme_font_size_override("font_size", 12)
+	hud.position = Vector2(194, 8)
+	hud.add_theme_font_size_override("font_size", 10)
 	hud.add_theme_color_override("font_color", Color(0.95, 0.86, 0.7))
 	hud.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
 	hud.add_theme_constant_override("shadow_offset_x", 1)
@@ -247,11 +263,34 @@ func _ready() -> void:
 	sc_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scorecard_panel.add_child(sc_vbox)
 
+	var sc_hdr_row := HBoxContainer.new()
+	sc_hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sc_hdr_row.add_theme_constant_override("separation", 4)
+	sc_hdr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc_vbox.add_child(sc_hdr_row)
+
 	scorecard_title = _label("ASH RACE SCORECARD", 13)
 	scorecard_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _bold_font:
 		scorecard_title.add_theme_font_override("font", _bold_font)
-	sc_vbox.add_child(scorecard_title)
+	sc_hdr_row.add_child(scorecard_title)
+
+	scorecard_timer = TabularTimerControl.new()
+	scorecard_timer.name = "ScorecardTimer"
+	scorecard_timer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scorecard_timer.setup(
+		_bold_font if _bold_font else ThemeDB.fallback_font,
+		13,
+		Color(0.95, 0.86, 0.7, 1.0),
+		Color(0.0, 0.0, 0.0, 0.0),
+		0,
+		Color(0.0, 0.0, 0.0, 0.8),
+		Vector2(1.0, 1.0),
+		HORIZONTAL_ALIGNMENT_LEFT
+	)
+	scorecard_timer.text = "00:00:00.00"
+	scorecard_timer.visible = false
+	sc_hdr_row.add_child(scorecard_timer)
 
 	scorecard_teams = _label("", 12)
 	scorecard_teams.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -587,6 +626,23 @@ func _ready() -> void:
 	seed_row.add_child(reroll_button)
 	left_col.add_child(seed_row)
 
+	var challenge_row := HBoxContainer.new()
+	challenge_row.add_theme_constant_override("separation", 6)
+	var ch_lbl := _menu_label("Climb of", 12, Color(0.92, 0.92, 0.92, 1.0))
+	ch_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	challenge_row.add_child(ch_lbl)
+	challenge_preset_buttons.clear()
+	for cdef in [
+		{"kind": "daily", "label": "DAY"},
+		{"kind": "weekly", "label": "WEEK"},
+		{"kind": "monthly", "label": "MONTH"},
+	]:
+		var ckind: String = String(cdef["kind"])
+		var cbtn := _menu_button(String(cdef["label"]), 11, func(): challenge_preset_selected.emit(ckind), HORIZONTAL_ALIGNMENT_CENTER)
+		challenge_row.add_child(cbtn)
+		challenge_preset_buttons[ckind] = cbtn
+	left_col.add_child(challenge_row)
+
 	rules_hint_label = _menu_label("Leave seed blank to randomize on start.", 10, Color(0.62, 0.60, 0.58, 1.0))
 	rules_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_col.add_child(rules_hint_label)
@@ -743,6 +799,101 @@ func _ready() -> void:
 	results_nav.add_child(results_close_button)
 	results_vbox.add_child(results_nav)
 
+	# Dedicated Climb of the Day / Week / Month & Steam Leaderboards panel.
+	challenge_panel = PanelContainer.new()
+	challenge_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	challenge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var ch_bg := StyleBoxFlat.new()
+	ch_bg.bg_color = Color(0.0, 0.0, 0.0, 1.0)
+	ch_bg.set_content_margin_all(0)
+	challenge_panel.add_theme_stylebox_override("panel", ch_bg)
+	challenge_panel.visible = false
+	hud_root.add_child(challenge_panel)
+
+	var ch_margin := MarginContainer.new()
+	ch_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ch_margin.add_theme_constant_override("margin_left", 24)
+	ch_margin.add_theme_constant_override("margin_right", 24)
+	ch_margin.add_theme_constant_override("margin_top", 14)
+	ch_margin.add_theme_constant_override("margin_bottom", 14)
+	challenge_panel.add_child(ch_margin)
+
+	var ch_outer := VBoxContainer.new()
+	ch_outer.add_theme_constant_override("separation", 6)
+	ch_margin.add_child(ch_outer)
+
+	var ch_title := _menu_label("CLIMB OF THE DAY / WEEK / MONTH", 18, Color(1.0, 0.0, 0.0, 1.0))
+	ch_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ch_outer.add_child(ch_title)
+
+	var ch_tabs := HBoxContainer.new()
+	ch_tabs.add_theme_constant_override("separation", 10)
+	ch_outer.add_child(ch_tabs)
+	challenge_tab_buttons.clear()
+	for tdef in [
+		{"kind": "daily", "label": "DAY  •  2500m Ash"},
+		{"kind": "weekly", "label": "WEEK  •  4000m Nightmare"},
+		{"kind": "monthly", "label": "MONTH  •  6000m Cinder"},
+	]:
+		var tkind: String = String(tdef["kind"])
+		var tbtn := _menu_button(String(tdef["label"]), 12, func(): challenge_tab_selected.emit(tkind), HORIZONTAL_ALIGNMENT_CENTER)
+		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ch_tabs.add_child(tbtn)
+		challenge_tab_buttons[tkind] = tbtn
+
+	var ch_meta_row := HBoxContainer.new()
+	ch_meta_row.add_theme_constant_override("separation", 10)
+	ch_outer.add_child(ch_meta_row)
+
+	challenge_meta_label = _menu_label("", 11, Color(0.86, 0.80, 0.72, 1.0))
+	challenge_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_meta_row.add_child(challenge_meta_label)
+
+	challenge_scope_buttons.clear()
+	for sdef in [
+		{"scope": "global", "label": "GLOBAL"},
+		{"scope": "friends", "label": "FRIENDS"},
+		{"scope": "around", "label": "AROUND ME"},
+	]:
+		var sk: String = String(sdef["scope"])
+		var sbtn := _menu_button(String(sdef["label"]), 11, func(): challenge_scope_selected.emit(sk), HORIZONTAL_ALIGNMENT_CENTER)
+		ch_meta_row.add_child(sbtn)
+		challenge_scope_buttons[sk] = sbtn
+	ch_meta_row.add_child(_menu_button("REFRESH", 11, func(): challenge_refresh.emit(), HORIZONTAL_ALIGNMENT_RIGHT))
+
+	var ch_board_frame := PanelContainer.new()
+	ch_board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var ch_frame_style := StyleBoxFlat.new()
+	ch_frame_style.bg_color = Color(0.03, 0.03, 0.03, 1.0)
+	ch_frame_style.border_color = Color(0.35, 0.35, 0.35, 0.8)
+	ch_frame_style.set_border_width_all(1)
+	ch_frame_style.set_content_margin_all(8)
+	ch_board_frame.add_theme_stylebox_override("panel", ch_frame_style)
+	ch_outer.add_child(ch_board_frame)
+
+	var ch_scroll := ScrollContainer.new()
+	ch_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ch_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_board_frame.add_child(ch_scroll)
+
+	challenge_rows_box = VBoxContainer.new()
+	challenge_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	challenge_rows_box.add_theme_constant_override("separation", 3)
+	ch_scroll.add_child(challenge_rows_box)
+
+	challenge_status_label = _menu_label("", 11, Color(0.76, 0.72, 0.66, 1.0))
+	ch_outer.add_child(challenge_status_label)
+
+	var ch_nav := HBoxContainer.new()
+	ch_nav.add_theme_constant_override("separation", 12)
+	ch_outer.add_child(ch_nav)
+	ch_nav.add_child(_menu_button("BACK", 16, func(): challenge_closed.emit(), HORIZONTAL_ALIGNMENT_LEFT))
+	var ch_nav_spacer := Control.new()
+	ch_nav_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_nav.add_child(ch_nav_spacer)
+	challenge_start_button = _menu_button("QUICK START", 16, func(): challenge_quick_start.emit(_active_challenge_tab), HORIZONTAL_ALIGNMENT_RIGHT)
+	ch_nav.add_child(challenge_start_button)
+
 func _on_start_nav_pressed() -> void:
 	if _is_in_lobby:
 		start_race.emit()
@@ -761,7 +912,7 @@ func set_seed_display(seed_text: String, editable: bool = true) -> void:
 func get_seed_text() -> String:
 	return seed_edit.text if seed_edit != null else ""
 
-func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false, has_custom_seed: bool = false, synced_seed: int = 0, length_id: int = -1) -> void:
+func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false, has_custom_seed: bool = false, synced_seed: int = 0, length_id: int = -1, active_challenge: String = "") -> void:
 	set_difficulty(difficulty_id)
 	if length_id < 0:
 		length_id = difficulty_id
@@ -770,6 +921,7 @@ func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, tea
 	_can_start_lobby = is_in_lobby and can_edit_rules
 	_paint_choice_buttons(difficulty_buttons, difficulty_id, can_edit_rules)
 	_paint_choice_buttons(length_buttons, length_id, can_edit_rules)
+	_paint_str_choice_buttons(challenge_preset_buttons, active_challenge, can_edit_rules)
 
 	if mode_button:
 		match game_mode:
@@ -830,6 +982,8 @@ func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, tea
 
 func show_menu(status_text: String, body_text: String) -> void:
 	visible = true
+	if challenge_panel:
+		challenge_panel.visible = false
 	hud.visible = false
 	scorecard_panel.visible = false
 	spectator_hint.visible = false
@@ -975,11 +1129,15 @@ func set_progress_graph(show: bool, total_depth: float = 2500.0, checkpoint_dept
 		return
 	progress_graph.update_data(total_depth, checkpoint_depths, entries, is_team_mode, local_cp_depth, local_spectator_depth)
 
-func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "") -> void:
+func set_scorecard(show: bool, title_text: String = "", team_text: String = "", rows: Array = [], footer_text: String = "", timer_text: String = "") -> void:
 	scorecard_panel.visible = show
 	if not show:
 		return
 	scorecard_title.text = title_text
+	if scorecard_timer:
+		scorecard_timer.visible = timer_text != ""
+		if timer_text != "":
+			scorecard_timer.text = timer_text
 	if team_text != "":
 		scorecard_teams.visible = true
 		scorecard_teams.text = team_text
@@ -1117,6 +1275,8 @@ func show_finish_announcement(text: String, color: Color = Color(1.0, 0.88, 0.55
 
 func hide_all() -> void:
 	menu_panel.visible = false
+	if challenge_panel:
+		challenge_panel.visible = false
 	hud.visible = false
 	scorecard_panel.visible = false
 	spectator_hint.visible = false
@@ -1138,7 +1298,121 @@ func hide_all() -> void:
 	visible = false
 
 func menu_open() -> bool:
-	return menu_panel.visible
+	return menu_panel.visible or (challenge_panel != null and challenge_panel.visible)
+
+func challenge_menu_open() -> bool:
+	return challenge_panel != null and challenge_panel.visible
+
+func show_challenge_menu() -> void:
+	visible = true
+	menu_panel.visible = false
+	hud.visible = false
+	scorecard_panel.visible = false
+	spectator_hint.visible = false
+	if progress_graph:
+		progress_graph.visible = false
+	if rank_badge:
+		rank_badge.visible = false
+	if depth_hud:
+		depth_hud.visible = false
+	if top_right_hud:
+		top_right_hud.visible = false
+	if challenge_panel:
+		challenge_panel.visible = true
+	hud_root.mouse_filter = Control.MOUSE_FILTER_STOP
+
+func update_challenge_menu(kind: String, scope: String, meta_text: String, status_text: String, entries: Array) -> void:
+	_active_challenge_tab = kind
+	_paint_str_choice_buttons(challenge_tab_buttons, kind, true)
+	_paint_str_choice_buttons(challenge_scope_buttons, scope, true)
+	if challenge_meta_label:
+		challenge_meta_label.text = meta_text
+	if challenge_status_label:
+		challenge_status_label.text = status_text
+	if challenge_rows_box == null:
+		return
+	for c in challenge_rows_box.get_children():
+		c.queue_free()
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
+	var h_col := Color(0.68, 0.64, 0.58)
+	var h_rank := _label("#", 11)
+	h_rank.custom_minimum_size = Vector2(44, 0)
+	h_rank.add_theme_color_override("font_color", h_col)
+	var h_name := _label("Climber", 11)
+	h_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_name.add_theme_color_override("font_color", h_col)
+	var h_time := _label("Time", 11)
+	h_time.custom_minimum_size = Vector2(110, 0)
+	h_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h_time.add_theme_color_override("font_color", h_col)
+	hdr.add_child(h_rank)
+	hdr.add_child(h_name)
+	hdr.add_child(h_time)
+	challenge_rows_box.add_child(hdr)
+	if entries.is_empty():
+		var empty_lbl := _label(status_text if status_text != "" else "No entries.", 11)
+		empty_lbl.add_theme_color_override("font_color", Color(0.75, 0.72, 0.68))
+		challenge_rows_box.add_child(empty_lbl)
+		return
+	for entry in entries:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var is_loc := bool(entry.get("local", false))
+		var rcol := Color(1.0, 0.92, 0.48) if is_loc else Color(0.92, 0.88, 0.82)
+		var r_lbl := _label("#%d" % int(entry.get("rank", 0)), 11)
+		r_lbl.custom_minimum_size = Vector2(44, 0)
+		r_lbl.add_theme_color_override("font_color", rcol)
+		var n_lbl := _label(String(entry.get("name", "Climber")), 11)
+		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		n_lbl.add_theme_color_override("font_color", rcol)
+		var t_ctrl := TabularTimerControl.new()
+		t_ctrl.custom_minimum_size = Vector2(110, 16)
+		t_ctrl.setup(
+			_bold_font if _bold_font else ThemeDB.fallback_font,
+			11,
+			rcol,
+			Color(0.0, 0.0, 0.0, 0.0),
+			0,
+			Color(0.0, 0.0, 0.0, 0.75),
+			Vector2(1.0, 1.0),
+			HORIZONTAL_ALIGNMENT_RIGHT
+		)
+		t_ctrl.text = format_time(float(int(entry.get("score_ms", 0))) / 1000.0)
+		row.add_child(r_lbl)
+		row.add_child(n_lbl)
+		row.add_child(t_ctrl)
+		challenge_rows_box.add_child(row)
+
+func _paint_str_choice_buttons(buttons: Dictionary, selected_key: String, can_edit: bool) -> void:
+	var sel_bg := StyleBoxFlat.new()
+	sel_bg.bg_color = Color(0.58, 0.0, 0.0, 1.0)
+	sel_bg.set_content_margin_all(2)
+	sel_bg.content_margin_left = 4
+	sel_bg.content_margin_right = 4
+	var empty_bg := StyleBoxEmpty.new()
+	for raw_key in buttons.keys():
+		var btn: Button = buttons[raw_key]
+		var selected: bool = (selected_key != "" and String(raw_key) == selected_key)
+		btn.disabled = not can_edit
+		if selected:
+			btn.add_theme_stylebox_override("normal", sel_bg)
+			btn.add_theme_stylebox_override("hover", sel_bg)
+			btn.add_theme_stylebox_override("pressed", sel_bg)
+			btn.add_theme_stylebox_override("focus", sel_bg)
+			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
+		else:
+			btn.add_theme_stylebox_override("normal", empty_bg)
+			btn.add_theme_stylebox_override("hover", empty_bg)
+			btn.add_theme_stylebox_override("pressed", empty_bg)
+			btn.add_theme_stylebox_override("focus", empty_bg)
+			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.45, 0.45, 1.0))
 
 func attach_menu(host: Node) -> void:
 	if menu_panel.get_parent() != host:
@@ -1278,6 +1552,7 @@ class TabularTimerControl extends Control:
 	var _dot_w: float = 6.0
 	var _ascent: float = 12.0
 	var _height: float = 16.0
+	var _align: int = HORIZONTAL_ALIGNMENT_RIGHT
 	var _char_widths: Dictionary = {}
 
 	var text: String = "00:00:00.00":
@@ -1287,7 +1562,7 @@ class TabularTimerControl extends Control:
 			text = value
 			queue_redraw()
 
-	func setup(p_font: Font, p_font_size: int, p_color: Color, p_outline_color: Color, p_outline_size: int, p_shadow_color: Color, p_shadow_offset: Vector2) -> void:
+	func setup(p_font: Font, p_font_size: int, p_color: Color, p_outline_color: Color, p_outline_size: int, p_shadow_color: Color, p_shadow_offset: Vector2, p_align: int = HORIZONTAL_ALIGNMENT_RIGHT) -> void:
 		_font = p_font
 		_font_size = p_font_size
 		_color = p_color
@@ -1295,6 +1570,7 @@ class TabularTimerControl extends Control:
 		_outline_size = p_outline_size
 		_shadow_color = p_shadow_color
 		_shadow_offset = p_shadow_offset
+		_align = p_align
 		_char_widths.clear()
 		if _font == null:
 			return
@@ -1333,7 +1609,7 @@ class TabularTimerControl extends Control:
 		var total_w := 0.0
 		for i in text.length():
 			total_w += _slot_width(text.substr(i, 1))
-		var x := floorf(size.x - total_w)
+		var x := 0.0 if _align == HORIZONTAL_ALIGNMENT_LEFT else floorf(size.x - total_w)
 		var y := floorf((size.y - _height) * 0.5 + _ascent)
 		for i in text.length():
 			var ch := text.substr(i, 1)

@@ -70,6 +70,7 @@ var ui
 var world_script
 
 var menu_button: Button
+var challenge_menu_button: Button
 var menu_host: Node
 var hidden_menu_nodes: Array[CanvasItem] = []
 var load_banner: CanvasLayer
@@ -121,6 +122,11 @@ var _last_heal_msg_seen := false
 var _surrender_button: Button = null
 var _return_lobby_button: Button = null
 var _reopen_lobby_on_menu := false
+var mod_checksum := ""
+var _challenge_tab := "daily"
+var _challenge_scope := "global"
+var _challenge_entries: Dictionary = {}
+var _challenge_status: Dictionary = {}
 
 var ghosts: Dictionary = {}
 var ghost_ropes: Dictionary = {}
@@ -165,8 +171,11 @@ func _ready() -> void:
 	net.team_eliminated.connect(_on_team_eliminated)
 	net.net_error.connect(_on_net_error)
 	net.peer_left.connect(_drop_ghost)
+	net.leaderboard_loaded.connect(_on_leaderboard_loaded)
+	net.leaderboard_submitted.connect(_on_leaderboard_submitted)
+	mod_checksum = _compute_mod_checksum()
 	mod_ready = true
-	_log("Ash Race loaded for Idols of Ash %s" % ProjectSettings.get_setting("application/config/version"))
+	_log("Ash Race loaded for Idols of Ash %s (build %s)" % [ProjectSettings.get_setting("application/config/version"), mod_checksum])
 	call_deferred("_bind_steam_when_ready")
 
 func _connect_ui() -> void:
@@ -192,6 +201,12 @@ func _connect_ui() -> void:
 	ui.spectate_requested.connect(_on_results_spectate)
 	ui.close_results.connect(_close_results)
 	ui.back_requested.connect(_close_submenu)
+	ui.challenge_preset_selected.connect(_apply_challenge_preset)
+	ui.challenge_tab_selected.connect(_on_challenge_tab_selected)
+	ui.challenge_scope_selected.connect(_on_challenge_scope_selected)
+	ui.challenge_refresh.connect(_on_challenge_refresh)
+	ui.challenge_quick_start.connect(_on_challenge_quick_start)
+	ui.challenge_closed.connect(_close_submenu)
 
 func _bind_steam_when_ready() -> void:
 	for i in 90:
@@ -215,7 +230,7 @@ func _input(event: InputEvent) -> void:
 			show_race_hud = not show_race_hud
 			ui.set_hud_visible(show_race_hud)
 			if countdown <= 0.0:
-				ui.show_toast("Race HUD: %s" % ("ON" if show_race_hud else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
+				ui.show_toast("Debug Mode: %s" % ("ON" if show_race_hud else "OFF"), Color(0.92, 0.88, 0.78, 1.0))
 			return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
 		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
@@ -325,11 +340,37 @@ func _ensure_menu_button() -> void:
 		menu_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		menu_button.position = Vector2(view.x * 0.5 - 78.0, view.y * 0.5 + 80.0)
 
+	# Top-right main menu button for Climb of the Day / Week / Month & Steam Leaderboards.
+	var existing_ch := menu_ui.find_child("ClimbChallengeButton", true, false)
+	if existing_ch is Button and is_instance_valid(existing_ch):
+		challenge_menu_button = existing_ch
+	else:
+		challenge_menu_button = Button.new()
+		challenge_menu_button.name = "ClimbChallengeButton"
+		challenge_menu_button.text = "CLIMB LEADERBOARDS"
+		challenge_menu_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		challenge_menu_button.focus_mode = Control.FOCUS_ALL
+		challenge_menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
+		var ref_btn2 := sandbox if sandbox is Button else menu_ui.find_child("Begin", true, false)
+		if ref_btn2 is Button:
+			challenge_menu_button.theme = ref_btn2.theme
+		challenge_menu_button.add_theme_font_size_override("font_size", 12)
+		challenge_menu_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		challenge_menu_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		challenge_menu_button.offset_left = -196
+		challenge_menu_button.offset_top = 10
+		challenge_menu_button.offset_right = -12
+		challenge_menu_button.offset_bottom = 34
+		challenge_menu_button.pressed.connect(_open_challenge_menu)
+		menu_ui.add_child(challenge_menu_button)
+
 	if _reopen_lobby_on_menu and not ui.menu_open():
 		_reopen_lobby_on_menu = false
 		_open_lobby_menu(menu_ui)
 		return
 	menu_button.visible = not ui.menu_open()
+	if challenge_menu_button and is_instance_valid(challenge_menu_button):
+		challenge_menu_button.visible = not ui.menu_open()
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
@@ -456,7 +497,9 @@ func _refresh_lobby_ui() -> void:
 	var can_edit: bool = (not net.connected) or bool(net.is_host)
 	var can_invite_steam: bool = bool(net.steam_available) and int(net.lobby_id) != 0
 	var is_in_lobby: bool = bool(net.connected) or int(net.lobby_id) != 0
-	ui.update_lobby_controls(active_mode, active_diff, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby, has_custom_seed, active_seed, active_length)
+	var active_ch := _match_active_challenge(active_seed, active_diff, active_length)
+	var active_ch_kind := String(active_ch.get("kind", "")) if (has_custom_seed or is_in_lobby) else ""
+	ui.update_lobby_controls(active_mode, active_diff, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby, has_custom_seed, active_seed, active_length, active_ch_kind)
 	var lines: PackedStringArray = []
 	if net.lobby_code != "":
 		lines.append("Lobby Code: %s" % net.lobby_code)
@@ -614,6 +657,8 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	_reopen_lobby_on_menu = false
 	respawning = false
 	race_seed = seed_value
+	has_custom_seed = true
+	custom_seed_value = seed_value
 	race_difficulty = difficulty
 	race_length = length_id if length_id == 0 or length_id == 2 else (race_length if length_id < 0 else 1)
 	race_mode = clampi(game_mode, 0, 2)
@@ -1222,7 +1267,7 @@ func _update_scorecard(delta: float) -> void:
 	var racers: Array = ranking["racers"]
 	var spec_count := int(ranking["spectator_count"])
 	var lives_tag := ("  •  %d %s" % [race_lives, "Team Lives" if _is_team_rush() else "Lives"]) if race_lives > 0 else ""
-	var title := "ASH RACE  •  %s  •  %dm%s  •  %s" % [gen.difficulty_name(race_difficulty), int(gen.length_depth(race_length)), lives_tag, ui.format_time(race_time)]
+	var title := "ASH RACE  •  %s  •  %dm%s  • " % [gen.difficulty_name(race_difficulty), int(gen.length_depth(race_length)), lives_tag]
 	var team_banner := ""
 	if _is_team_rush():
 		var by_team: Dictionary = ranking["team_rush"].get("by_team", {})
@@ -1270,7 +1315,7 @@ func _update_scorecard(delta: float) -> void:
 			"local": is_loc,
 		})
 
-	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count)
+	ui.set_scorecard(true, title, team_banner, rows, "Spectators: %d   •   Hold Tab" % spec_count, ui.format_time(race_time))
 
 func _update_progress_graph(delta: float, world: Node) -> void:
 	if not show_progress_graph or ui.menu_open() or showing_results or world == null or world.name != "AshRaceWorld":
@@ -1813,7 +1858,7 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
 
-	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B HUD  •  N names  •  M graph  •  Tab board  •  Esc menu")
+	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B debug  •  N names  •  M graph  •  Tab board  •  Esc menu")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
@@ -2224,6 +2269,12 @@ func _on_local_finish() -> void:
 		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
+	var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
+	if not finished_ch.is_empty():
+		var score_ms := maxi(1, int(round(local_finish_time * 1000.0)))
+		var bname := String(finished_ch["board_name"])
+		_log("Submitting %s time %dms to %s" % [String(finished_ch["label"]), score_ms, bname])
+		net.submit_leaderboard_score(bname, score_ms)
 	_refresh_results()
 
 func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -1.0, from_team_rush_elim: bool = false) -> void:
@@ -2388,6 +2439,7 @@ func _end_race_session() -> void:
 	_spectate_origin_yaw = 0.0
 	practice_run = false
 	menu_button = null
+	challenge_menu_button = null
 	_clear_spectate_camera()
 	_clear_ghosts()
 	_player_colors.clear()
@@ -2507,3 +2559,219 @@ func _log(message: String) -> void:
 	file.seek_end()
 	file.store_line(message)
 	file.close()
+
+func _compute_mod_checksum(dir_override: String = "") -> String:
+	var base_dir := dir_override if dir_override != "" else MOD_DIR
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	var script_files: Array[String] = [
+		"race_blocks.gd",
+		"race_gen.gd",
+		"race_main.gd",
+		"race_net.gd",
+		"race_ui.gd",
+		"race_world.gd",
+	]
+	for fname in script_files:
+		var p: String = base_dir + fname
+		var content := ""
+		if FileAccess.file_exists(p):
+			content = FileAccess.get_file_as_string(p).replace("\r\n", "\n")
+		ctx.update((fname + "\n" + content + "\n").to_utf8_buffer())
+	return ctx.finish().hex_encode().substr(0, 8)
+
+func _is_leap_year(year: int) -> bool:
+	return (year % 4 == 0 and year % 100 != 0) or (year % 400 == 0)
+
+func _day_of_year(year: int, month: int, day: int) -> int:
+	var mdays := [31, 29 if _is_leap_year(year) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	var doy := day
+	for m in range(month - 1):
+		doy += int(mdays[m])
+	return doy
+
+func _iso_week_key(dt: Dictionary) -> String:
+	var year := int(dt.get("year", 2026))
+	var month := int(dt.get("month", 1))
+	var day := int(dt.get("day", 1))
+	# Godot Time weekday: 0=Sunday, 1=Monday .. 6=Saturday -> ISO 1=Monday .. 7=Sunday
+	var raw_wd := int(dt.get("weekday", 1))
+	var iso_wd := 7 if raw_wd == 0 else raw_wd
+	var doy := _day_of_year(year, month, day)
+	var week := int(floor(float(doy - iso_wd + 10) / 7.0))
+	var iso_year := year
+	if week < 1:
+		iso_year = year - 1
+		var prev_last_doy := 366 if _is_leap_year(iso_year) else 365
+		var prev_dec31_wd := ((iso_wd - doy) % 7 + 7) % 7
+		if prev_dec31_wd == 0:
+			prev_dec31_wd = 7
+		week = int(floor(float(prev_last_doy - prev_dec31_wd + 10) / 7.0))
+	elif week == 53:
+		var this_last_doy := 366 if _is_leap_year(year) else 365
+		var dec31_wd := ((iso_wd + (this_last_doy - doy) - 1) % 7) + 1
+		if dec31_wd < 4:
+			iso_year = year + 1
+			week = 1
+	return "%04d-W%02d" % [iso_year, week]
+
+func _get_challenge_spec(kind: String, dt_override: Dictionary = {}) -> Dictionary:
+	var dt := dt_override if not dt_override.is_empty() else Time.get_datetime_dict_from_system(true)
+	var year := int(dt.get("year", 2026))
+	var month := int(dt.get("month", 1))
+	var day := int(dt.get("day", 1))
+	var period := ""
+	var diff_id := 1
+	var len_id := 1
+	var label := "Climb of the Day"
+	match kind:
+		"weekly":
+			period = _iso_week_key(dt)
+			diff_id = 2
+			len_id = 2
+			label = "Climb of the Week"
+		"monthly":
+			period = "%04d-%02d" % [year, month]
+			diff_id = 0
+			len_id = 0
+			label = "Climb of the Month"
+		_:
+			kind = "daily"
+			period = "%04d-%02d-%02d" % [year, month, day]
+			diff_id = 1
+			len_id = 1
+			label = "Climb of the Day"
+	var chash := mod_checksum if mod_checksum != "" else "00000000"
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(("ash_race:%s:%s:%s" % [kind, period, chash]).to_utf8_buffer())
+	var digest: PackedByteArray = ctx.finish()
+	var raw_u32: int = (int(digest[0]) << 24) | (int(digest[1]) << 16) | (int(digest[2]) << 8) | int(digest[3])
+	var seed_val: int = (abs(raw_u32) % 9000000) + 100000
+	var board_name := "ash_race_%s_%s_%s" % [kind, period, chash]
+	return {
+		"kind": kind,
+		"label": label,
+		"period": period,
+		"difficulty": diff_id,
+		"length": len_id,
+		"lives": 0,
+		"mode": 0,
+		"seed": seed_val,
+		"hash": chash,
+		"board_name": board_name,
+	}
+
+func _match_active_challenge(seed_val: int, diff_val: int, len_val: int, dt_override: Dictionary = {}) -> Dictionary:
+	for k in ["daily", "weekly", "monthly"]:
+		var spec := _get_challenge_spec(k, dt_override)
+		if int(spec["seed"]) == seed_val and int(spec["difficulty"]) == diff_val and int(spec["length"]) == len_val:
+			return spec
+	return {}
+
+func _apply_challenge_preset(kind: String) -> void:
+	if net.connected and not net.is_host:
+		_on_net_error("Only the host can select a Climb preset.")
+		return
+	var spec := _get_challenge_spec(kind)
+	race_difficulty = int(spec["difficulty"])
+	race_length = int(spec["length"])
+	race_mode = 0
+	race_team_mode = false
+	race_lives = 0
+	race_seed = int(spec["seed"])
+	has_custom_seed = true
+	custom_seed_value = race_seed
+	ui.set_difficulty(race_difficulty)
+	ui.set_length(race_length)
+	ui.set_seed_display(str(race_seed), true)
+	if net.connected:
+		net.set_lobby_rules(race_seed, race_difficulty, race_mode, race_lives, race_length)
+	_refresh_lobby_ui()
+
+func _open_challenge_menu(host: Node = null) -> void:
+	if host == null:
+		host = get_tree().current_scene.find_child("MainMenuUI", true, false)
+	if host == null:
+		host = get_tree().current_scene
+	_show_submenu(host)
+	ui.show_challenge_menu()
+	_refresh_challenge_ui(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _on_challenge_tab_selected(kind: String) -> void:
+	_challenge_tab = kind
+	_refresh_challenge_ui(true)
+
+func _on_challenge_scope_selected(scope: String) -> void:
+	_challenge_scope = scope
+	_refresh_challenge_ui(true)
+
+func _on_challenge_refresh() -> void:
+	_refresh_challenge_ui(true)
+
+func _on_challenge_quick_start(kind: String) -> void:
+	var spec := _get_challenge_spec(kind)
+	practice_run = true
+	race_difficulty = int(spec["difficulty"])
+	race_length = int(spec["length"])
+	race_mode = 0
+	race_team_mode = false
+	race_lives = 0
+	race_seed = int(spec["seed"])
+	has_custom_seed = true
+	custom_seed_value = race_seed
+	_begin_local_race(race_seed, race_difficulty, 0, 0, race_length)
+
+func _refresh_challenge_ui(fetch_remote: bool = false) -> void:
+	var spec := _get_challenge_spec(_challenge_tab)
+	var bname := String(spec["board_name"])
+	var diff_str: String = gen.difficulty_name(int(spec["difficulty"]))
+	var len_m: int = int(gen.length_depth(int(spec["length"])))
+	var meta_text := "%s  •  %s %dm  •  Seed %d  •  Build %s" % [
+		String(spec["period"]), diff_str, len_m, int(spec["seed"]), String(spec["hash"])
+	]
+	if fetch_remote:
+		_challenge_status[bname] = "Loading Steam leaderboard..."
+		net.fetch_leaderboard(bname, _challenge_scope)
+	var entries: Array = _challenge_entries.get(bname, [])
+	var status_text: String = String(_challenge_status.get(bname, ""))
+	ui.update_challenge_menu(_challenge_tab, _challenge_scope, meta_text, status_text, entries)
+
+func _on_leaderboard_loaded(board_name: String, entries: Array, status_text: String) -> void:
+	_challenge_entries[board_name] = entries
+	var my_pb := ""
+	for e in entries:
+		if bool(e.get("local", false)):
+			my_pb = "Your PB: #%d — %s" % [int(e.get("rank", 0)), ui.format_time(float(int(e.get("score_ms", 0))) / 1000.0)]
+			break
+	if my_pb != "":
+		_challenge_status[board_name] = my_pb
+	elif status_text != "":
+		_challenge_status[board_name] = status_text
+	else:
+		_challenge_status[board_name] = "%d climbers ranked" % entries.size()
+	if ui.challenge_menu_open():
+		var cur_spec := _get_challenge_spec(_challenge_tab)
+		if String(cur_spec["board_name"]) == board_name:
+			_refresh_challenge_ui(false)
+
+func _on_leaderboard_submitted(board_name: String, success: bool, score_ms: int, global_rank: int, score_changed: bool) -> void:
+	var label := "Leaderboard"
+	for k in ["daily", "weekly", "monthly"]:
+		var sp := _get_challenge_spec(k)
+		if String(sp["board_name"]) == board_name:
+			label = String(sp["label"])
+			break
+	if success:
+		var msg := ""
+		if score_changed and global_rank > 0:
+			msg = "%s NEW PB! Rank #%d (%s)" % [label, global_rank, ui.format_time(float(score_ms) / 1000.0)]
+		elif global_rank > 0:
+			msg = "%s submitted — Best Rank #%d" % [label, global_rank]
+		else:
+			msg = "%s time submitted!" % label
+		_log(msg)
+		ui.show_toast(msg, Color(1.0, 0.90, 0.48, 1.0))
+	else:
+		_log("Could not upload %s score to Steam (%s)" % [label, board_name])
