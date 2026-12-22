@@ -28,7 +28,14 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
     - **4000m**: 4 centipedes (500 m, 1500 m, 2500 m, 3500 m)
     - **6000m**: 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m)
 - Checkpoint bands are spaced evenly across the chosen shaft depth so the finish dais sits one full checkpoint interval below the final band.
-- **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
+- **Free-For-All**, **Teams**, and **Team Rush** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
+- **Climb of the Day / Week / Month** time trials with **Steam Leaderboards** (**Global**, **Friends**, and **Around Me**):
+  - **Day**: 2500 m, **Ash** difficulty, unlimited lives
+  - **Week**: 4000 m, **Nightmare** difficulty, unlimited lives (ISO-8601 week)
+  - **Month**: 6000 m, **Cinder** difficulty, unlimited lives
+  - Seeds and leaderboards are derived deterministically from the UTC date/week/month and the mod's 8-character SHA-256 build hash, so everyone on the same build races the exact same shaft and incompatible builds stay on separate boards.
+  - Personal bests submit automatically from solo **Quick Start**, **Free-For-All**, and regular **Teams** lobbies when seed, difficulty, and length match (**Team Rush** races cannot submit times because checkpoints and lives are shared).
+- **Full controller navigation** across the main menu (`CLIMB LEADERBOARDS` in the top right), Ash Race lobby menu, Leaderboards viewer (**LB/RB** switch tabs, **B** goes back), and results screen.
 - Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
 - **Zero-restart auto-updater**: On main menu startup, `race_loader.gd` checks GitHub Releases (`manifest.json`) and prompts to download, SHA-256-verify, and hot-swap new builds without restarting the game (with a **LATER** option to stay on a specific build).
 - **Build checksum & lobby version check**: Displays the 8-character build hash on the main menu and rejects mismatched clients when joining a lobby.
@@ -86,6 +93,7 @@ and `override.cfg` is placed or updated next to `idols_of_ash.exe`. If you alrea
 Ash Race is available as soon as the mod loads—it does not require finishing the campaign and does not touch cloud saves.
 
 - **Solo:** Open **ASH RACE** from the main menu, pick **Difficulty**, **Length**, **Mode**, **Lives**, and an optional **Seed**, then click **START**.
+- **Climb of the Day / Week / Month:** Click **CLIMB LEADERBOARDS** in the top right of the main menu to browse **Global**, **Friends**, or **Around Me** times and hit **QUICK START** for a pure time trial—or pick **DAY** / **WEEK** / **MONTH** inside the Ash Race setup menu to load that seed, difficulty, and length into your lobby.
 - **Steam lobby:** Click **HOST** next to **Steam**, then share the 5-letter code or invite friends through Steam.
 - **Direct lobby:** Click **HOST** next to **Direct** (port `24567`). Other players enter the host's IP address and click **JOIN**.
 - After a race, players can click **Return to lobby** (from the results screen or pause menu) to stay in the same lobby for another round.
