@@ -3,5 +3,7 @@
 *.exe
 *.dll
 *.7z
+*.zip
+/dist/
 /game/
 /idols-src/

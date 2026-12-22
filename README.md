@@ -1,69 +1,80 @@
 # Ash Race
 
-Ash Race is an unofficial mod for **Idols of Ash** 1.41. It adds lobbies where climbers race down a shaft generated from a shared seed. The host picks the difficulty, and every player gets the same layout.
+Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It adds lobbies where climbers race down a procedurally generated shaft from a shared seed. The host chooses the **Difficulty** and **Length**, and every player gets the same layout.
 
-This repository contains only the mod. It does not include Idols of Ash. You need your own copy of the game.
+> This repository contains only the mod. It does not include Idols of Ash—you need your own copy of the game.
+
+## Download (v1.0.0)
+
+Visit the **Releases** page on GitHub to grab either option:
+
+- **Windows Installer (`AshRace-v1.0.0-Setup.exe`)** — *(Recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **Portable ZIP (`AshRace-v1.0.0.zip`)** — Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
 
 ## What the mod adds
 
 - **Ash Race** on the main menu
-- Steam lobbies with a 5-letter code, using the Steam networking already shipped with the Steam build
-- Direct lobbies on port `24567`, for the same network or a forwarded port
+- Steam lobbies with a 5-letter code or direct Steam invites, using the Steam networking shipped with the Steam build
+- Direct lobbies on port `24567`, for LAN or a forwarded port
 - A solo practice race
-- Three difficulties:
-  - **Ash**: about 2500 m, Normal balance, 2 centipedes (500 m, 1500 m)
-  - **Nightmare**: about 4000 m, Nightmare balance, 4 centipedes (500 m, 1500 m, 2500 m, 3500 m), fewer checkpoints
-  - **Cinder**: about 6000 m, Unleashed balance, 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m), half as many checkpoints per distance
+- Independent **Difficulty** and **Length** settings:
+  - **Difficulty** (controls balance, checkpoint spacing, and finish lighting):
+    - **Ash**: Normal balance, checkpoints every ~230 m
+    - **Nightmare**: Nightmare balance, checkpoints every ~345 m (~33% fewer)
+    - **Cinder**: Unleashed balance, checkpoints every ~460 m (50% fewer)
+  - **Length** (controls shaft depth and hazards):
+    - **2500m**: 2 centipedes (500 m, 1500 m)
+    - **4000m**: 4 centipedes (500 m, 1500 m, 2500 m, 3500 m)
+    - **6000m**: 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m)
+- Checkpoint bands are spaced evenly across the chosen shaft depth so the finish dais sits one full checkpoint interval below the final band.
 - **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
 - Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
-- Other climbers appear as named figures. Each player still runs the descent locally, so one person's fall does not move anyone else.
-- Falling or dying returns you to the last ledge you stood on and respawns health pickups. The clock keeps running.
-
-The generated shaft is built by the mod. It is separate from the authored campaign maps. Each race is a closed cavern: the outer wall is a ring of long faces, and the descent inside is built from larger structures that stay attached to that wall.
+- Other climbers appear as named figures. Each player runs the descent locally, so one person's fall does not move anyone else.
+- Falling or dying returns you to your last checkpoint and respawns health pickups. The clock keeps running.
 
 ## Install
 
-1. Start Idols of Ash once, then quit, so the game creates its user folder.
-2. Copy `install.bat`, `override.cfg`, and the `ash_race` folder into the game folder, next to `idols_of_ash.exe`. The `ash_race` folder has to be there when the installer runs. It contains five scripts: `race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, and `race_ui.gd`. `install.bat` and `override.cfg` alone are not enough.
-3. Run `install.bat`. It copies the scripts into the Idols of Ash user folder. The Steam folder itself only needs `override.cfg` after that.
-4. Start the game. A short **Ash Race loaded** line should appear. Open **ASH RACE** from the main menu.
+### Option 1: Windows Installer (recommended)
+1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
+2. Run `AshRace-v1.0.0-Setup.exe`.
+3. Confirm your `IdolsOfAsh` folder (auto-detected from Steam) and click **Install**.
+4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
-The installer copies the scripts to:
+*(Note: because the installer is unsigned, Windows SmartScreen may show a "Windows protected your PC" prompt—click **More info → Run anyway**.)*
+
+### Option 2: Portable ZIP (`install.bat`)
+1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
+2. Extract `AshRace-v1.0.0.zip`.
+3. Run `install.bat`. It will automatically locate your Steam `IdolsOfAsh` folder. If Steam isn't detected, copy `install.bat`, `override.cfg`, and the `ash_race` folder next to `idols_of_ash.exe` and run `install.bat` again.
+4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
+
+The scripts (`race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, `race_ui.gd`, and `race_blocks.gd`) are installed to:
 
 ```text
 %APPDATA%\Godot\app_userdata\Idols of Ash\ash_race\
 ```
 
-and places `override.cfg` next to the executable. If you already have an `override.cfg` from another mod, the installer adds the Ash Race autoload to that file.
+and `override.cfg` is placed or updated next to `idols_of_ash.exe`. If you already have an `override.cfg` from another mod, the Ash Race autoload line is added without removing your existing settings.
 
-To remove the mod, delete `override.cfg`. You can also delete the `ash_race` user folder.
+## Uninstall
+
+- **If installed via Setup EXE:** Uninstall **Ash Race** from Windows **Installed apps** (removes the scripts and cleans up `override.cfg`).
+- **If installed via ZIP:** Delete `override.cfg` next to `idols_of_ash.exe` (or remove just the `AshRace=` line if you share it with another mod), and optionally delete `%APPDATA%\Godot\app_userdata\Idols of Ash\ash_race\`.
 
 ## Play
 
-Ash Race is available as soon as the mod loads. It is not unlocked by finishing the campaign, and it does not use cloud saves. The game keeps campaign progress in local files under the Idols of Ash user folder.
+Ash Race is available as soon as the mod loads—it does not require finishing the campaign and does not touch cloud saves.
 
-If the mod loaded, a short **Ash Race loaded** line appears at the top left. Open **ASH RACE** from the main menu. During a race, pause and choose **BACK TO MAIN MENU**. Ash Race stays on the menu afterward.
-
-**Practice:** open Ash Race, choose **Change difficulty** until the difficulty you want is shown, then **Practice this difficulty**.
-
-**Steam lobby:**
-
-1. The host chooses **Host Steam lobby** and either shares the 5-letter code or invites friends directly through Steam (**Invite Steam friends** or Steam's **Invite to Game** / **Join Game** context menu).
-2. Other players join via **Join Steam lobby** with the 5-letter code or by accepting a Steam invite.
-3. The host can reroll the seed, change the difficulty, switch Free-For-All / Teams, or set a Lives limit.
-4. The host chooses **Start race**. After a race, players can click **Return to lobby** (from the results screen or pause menu) to stay in the same lobby for another round.
-
-**Direct lobby:**
-
-1. The host chooses **Host direct lobby**. The lobby listens on port `24567`.
-2. Other players choose **Join direct lobby** and enter the host's IP address.
-3. The host starts the race.
+- **Solo:** Open **ASH RACE** from the main menu, pick **Difficulty**, **Length**, **Mode**, **Lives**, and an optional **Seed**, then click **START**.
+- **Steam lobby:** Click **HOST** next to **Steam**, then share the 5-letter code or invite friends through Steam.
+- **Direct lobby:** Click **HOST** next to **Direct** (port `24567`). Other players enter the host's IP address and click **JOIN**.
+- After a race, players can click **Return to lobby** (from the results screen or pause menu) to stay in the same lobby for another round.
 
 Steam must be running for Steam lobbies. If Steam is unavailable, use a direct lobby.
 
 ## Notes
 
-- Built against the Steam Windows build of Idols of Ash **1.41**, Godot 4.6.3.
+- Built against the Steam Windows build of **Idols of Ash 1.41**, **Godot 4.6.3**.
 - A game update can rename scenes or scripts and break the menu hook or the race scene.
-- The mod writes `ash_race.log` in the `ash_race` user folder.
+- The mod writes `ash_race.log` in `%APPDATA%\Godot\app_userdata\Idols of Ash\ash_race\`.
 - Unofficial, and not affiliated with Leafy Games.
