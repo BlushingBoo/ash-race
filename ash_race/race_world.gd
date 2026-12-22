@@ -130,6 +130,8 @@ var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _centipede_grace: Dictionary = {}
 var _packed_cache: Dictionary = {}
+var _sealed_meshes: Dictionary = {}
+var _sealed_shapes: Dictionary = {}
 var _mirrored_meshes: Dictionary = {}
 var _mirrored_shapes: Dictionary = {}
 var _blocks = null
@@ -155,6 +157,19 @@ const NO_AUTO_COLLISION_TOKENS := [
 	"Plant_",
 	"Corpse_",
 	"Pyrelight",
+	"Treasure_Pickup",
+]
+
+const NO_MESH_SEAL_TOKENS := [
+	"sand_shelf",
+	"Ancient_Kiln",
+	"Broken_Kiln",
+	"Pyrelight",
+	"Plant_",
+	"Shrub_",
+	"Corpse_",
+	"Tent.glb",
+	"WaterWheel.glb",
 	"Treasure_Pickup",
 ]
 
@@ -940,11 +955,19 @@ func _override_all_meshes(node: Node, mat: Material) -> void:
 	for child in node.get_children():
 		_override_all_meshes(child, mat)
 
+func _should_seal_mesh(path: String) -> bool:
+	for tok in NO_MESH_SEAL_TOKENS:
+		if path.find(tok) != -1:
+			return false
+	return true
+
 func _spawn_transform(path: String, xform: Transform3D, mat_id: String = "") -> Node3D:
 	var packed := _load_packed(path)
 	if packed == null:
 		return null
 	var node: Node3D = packed.instantiate()
+	if _should_seal_mesh(path):
+		_seal_open_meshes(node)
 	add_child(node)
 	node.transform = xform
 	_finalize_native_piece(node, path, mat_id)
@@ -955,6 +978,8 @@ func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: N
 	if packed == null:
 		return null
 	var node: Node3D = packed.instantiate()
+	if _should_seal_mesh(path):
+		_seal_open_meshes(node)
 	if mirror_x:
 		_apply_mirror_x(node)
 	parent.add_child(node)
@@ -963,6 +988,388 @@ func _spawn_scene(path: String, pos: Vector3, rot: Vector3, scale_val, parent: N
 	node.scale = scale_val if scale_val is Vector3 else Vector3.ONE * float(scale_val)
 	_finalize_native_piece(node, path, mat_id)
 	return node
+
+func _seal_open_meshes(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var orig: Mesh = node.mesh
+		var sealed: Mesh = _get_sealed_mesh(orig)
+		if sealed != orig:
+			node.mesh = sealed
+			var shape := _get_sealed_concave_shape(sealed)
+			if shape != null:
+				_replace_owned_concave_shapes(node, shape)
+	for child in node.get_children():
+		_seal_open_meshes(child)
+
+func _replace_owned_concave_shapes(owner_mesh: Node, shape: ConcavePolygonShape3D) -> void:
+	for child in owner_mesh.get_children():
+		if child is MeshInstance3D:
+			continue
+		if child is CollisionShape3D and child.shape is ConcavePolygonShape3D:
+			var dup: ConcavePolygonShape3D = shape
+			if child.shape.backface_collision and not shape.backface_collision:
+				dup = shape.duplicate()
+				dup.backface_collision = true
+			child.shape = dup
+		_replace_owned_concave_shapes(child, shape)
+
+func _get_sealed_concave_shape(mesh: Mesh) -> ConcavePolygonShape3D:
+	if _sealed_shapes.has(mesh):
+		return _sealed_shapes[mesh]
+	var shape: ConcavePolygonShape3D = mesh.create_trimesh_shape()
+	_sealed_shapes[mesh] = shape
+	return shape
+
+func _get_sealed_mesh(src: Mesh) -> Mesh:
+	if _sealed_meshes.has(src):
+		return _sealed_meshes[src]
+	var surf_count := src.get_surface_count()
+	if surf_count <= 0:
+		_sealed_meshes[src] = src
+		return src
+
+	var any_changed := false
+	var rebuilt_arrays: Array = []
+	var rebuilt_prims: Array[Mesh.PrimitiveType] = []
+	var rebuilt_mats: Array = []
+
+	for s in surf_count:
+		var prim: Mesh.PrimitiveType = (src as ArrayMesh).surface_get_primitive_type(s) if src is ArrayMesh else Mesh.PRIMITIVE_TRIANGLES
+		var arrays := src.surface_get_arrays(s)
+		var mat := src.surface_get_material(s)
+		if prim == Mesh.PRIMITIVE_TRIANGLES and arrays[Mesh.ARRAY_BONES] == null and arrays[Mesh.ARRAY_WEIGHTS] == null:
+			var res := _seal_surface_arrays(arrays)
+			if bool(res["changed"]):
+				any_changed = true
+				arrays = res["arrays"]
+		rebuilt_arrays.append(arrays)
+		rebuilt_prims.append(prim)
+		rebuilt_mats.append(mat)
+
+	if not any_changed:
+		_sealed_meshes[src] = src
+		return src
+
+	var out := ArrayMesh.new()
+	for s in surf_count:
+		out.add_surface_from_arrays(rebuilt_prims[s], rebuilt_arrays[s])
+		if rebuilt_mats[s] != null:
+			out.surface_set_material(s, rebuilt_mats[s])
+	_sealed_meshes[src] = out
+	return out
+
+func _seal_surface_arrays(arrays: Array) -> Dictionary:
+	if not (arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+		return {"changed": false, "arrays": arrays}
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if verts.size() < 3:
+		return {"changed": false, "arrays": arrays}
+	var has_index := arrays[Mesh.ARRAY_INDEX] is PackedInt32Array and (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() >= 3
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if has_index else PackedInt32Array()
+	var tri_count := (idx.size() / 3) if has_index else (verts.size() / 3)
+	if tri_count <= 0:
+		return {"changed": false, "arrays": arrays}
+
+	# Weld duplicate seam vertices by 5mm quantized position so split-normal/UV borders are topological neighbors.
+	var k2i: Dictionary = {}
+	var upos: Array[Vector3] = []
+	var vmap := PackedInt32Array()
+	vmap.resize(verts.size())
+	for i in verts.size():
+		var v := verts[i]
+		var key := "%d,%d,%d" % [int(round(v.x * 200.0)), int(round(v.y * 200.0)), int(round(v.z * 200.0))]
+		if not k2i.has(key):
+			k2i[key] = upos.size()
+			upos.append(v)
+		vmap[i] = int(k2i[key])
+
+	var edge_counts: Dictionary = {}
+	var half_edges: Dictionary = {}
+	for t in tri_count:
+		var a := vmap[idx[t * 3]] if has_index else vmap[t * 3]
+		var b := vmap[idx[t * 3 + 1]] if has_index else vmap[t * 3 + 1]
+		var c := vmap[idx[t * 3 + 2]] if has_index else vmap[t * 3 + 2]
+		if a == b or b == c or c == a:
+			continue
+		for e in [[a, b], [b, c], [c, a]]:
+			var u: int = e[0]
+			var v: int = e[1]
+			var uk := "%d_%d" % [mini(u, v), maxi(u, v)]
+			edge_counts[uk] = int(edge_counts.get(uk, 0)) + 1
+			half_edges["%d_%d" % [u, v]] = true
+
+	var adj: Dictionary = {}
+	var open_edge_count := 0
+	for uk in edge_counts.keys():
+		if int(edge_counts[uk]) != 1:
+			continue
+		open_edge_count += 1
+		var parts := String(uk).split("_")
+		var u := int(parts[0])
+		var v := int(parts[1])
+		if half_edges.has("%d_%d" % [u, v]):
+			if not adj.has(u):
+				adj[u] = []
+			adj[u].append(v)
+		else:
+			if not adj.has(v):
+				adj[v] = []
+			adj[v].append(u)
+
+	if open_edge_count == 0:
+		return {"changed": false, "arrays": arrays}
+
+	# Trace directed open half-edges into closed boundary loops.
+	var used_edges: Dictionary = {}
+	var loops: Array = []
+	for start_u_key in adj.keys():
+		var start_u: int = int(start_u_key)
+		for next_v_var in adj[start_u]:
+			var next_v: int = int(next_v_var)
+			var start_ek := "%d_%d" % [start_u, next_v]
+			if used_edges.has(start_ek):
+				continue
+			var lp: Array[int] = [start_u]
+			var cur := start_u
+			var nxt := next_v
+			var closed := false
+			var guard := 0
+			while guard < 4096:
+				guard += 1
+				used_edges["%d_%d" % [cur, nxt]] = true
+				if nxt == start_u:
+					closed = true
+					break
+				lp.append(nxt)
+				var cand: Array = adj.get(nxt, [])
+				var found := -1
+				for cv_var in cand:
+					var cv: int = int(cv_var)
+					if not used_edges.has("%d_%d" % [nxt, cv]):
+						found = cv
+						break
+				if found == -1:
+					break
+				cur = nxt
+				nxt = found
+			if closed and lp.size() >= 3:
+				loops.append(lp)
+
+	if loops.is_empty():
+		return {"changed": false, "arrays": arrays}
+
+	var infos: Array[Dictionary] = []
+	for lp in loops:
+		infos.append(_describe_boundary_loop(lp, upos))
+
+	var new_tris: Array[Vector3] = []
+	var matched: Array[bool] = []
+	matched.resize(loops.size())
+	for i in loops.size():
+		matched[i] = false
+
+	# Pass 1: Bridge concentric paired loops (e.g. Chamber_Entrance's missing 20-gon rim wall).
+	for i in loops.size():
+		if matched[i]:
+			continue
+		var lp_a: Array[int] = loops[i]
+		var n := lp_a.size()
+		if n < 6:
+			continue
+		var info_a: Dictionary = infos[i]
+		var norm_a: Vector3 = info_a["normal"]
+		if norm_a.length_squared() < 0.25:
+			continue
+		var ctr_a: Vector3 = info_a["centroid"]
+		var rad_a: float = float(info_a["radius"])
+
+		var best_j := -1
+		var best_score := INF
+		for j in range(i + 1, loops.size()):
+			if matched[j]:
+				continue
+			var lp_b: Array[int] = loops[j]
+			if lp_b.size() != n:
+				continue
+			var info_b: Dictionary = infos[j]
+			var norm_b: Vector3 = info_b["normal"]
+			if norm_b.length_squared() < 0.25 or norm_a.dot(norm_b) > -0.70:
+				continue
+			var rad_b: float = float(info_b["radius"])
+			var r_max := maxf(rad_a, rad_b)
+			var r_min := minf(rad_a, rad_b)
+			if r_max <= 0.01 or (r_min / r_max) < 0.45:
+				continue
+			var ctr_b: Vector3 = info_b["centroid"]
+			var axis := (norm_a - norm_b).normalized()
+			var delta := ctr_b - ctr_a
+			var in_plane := (delta - axis * delta.dot(axis)).length()
+			if in_plane > r_max * 0.35:
+				continue
+			var score := delta.length()
+			if score < best_score:
+				best_score = score
+				best_j = j
+
+		if best_j != -1:
+			matched[i] = true
+			matched[best_j] = true
+			var lp_b: Array[int] = loops[best_j]
+			var b_rev: Array[int] = []
+			b_rev.resize(n)
+			for k in n:
+				b_rev[k] = lp_b[n - 1 - k]
+			var best_shift := 0
+			var best_dist_sq := INF
+			for shift in n:
+				var sum_sq := 0.0
+				for k in n:
+					sum_sq += upos[lp_a[k]].distance_squared_to(upos[b_rev[(k + shift) % n]])
+				if sum_sq < best_dist_sq:
+					best_dist_sq = sum_sq
+					best_shift = shift
+			# Existing half-edges are a0->a1 on loop A and b1->b0 on reversed loop B;
+			# emitting (a1, a0, b0) and (a1, b0, b1) cancels every open half-edge with matching outward winding.
+			for k in n:
+				var a0: Vector3 = upos[lp_a[k]]
+				var a1: Vector3 = upos[lp_a[(k + 1) % n]]
+				var b0: Vector3 = upos[b_rev[(k + best_shift) % n]]
+				var b1: Vector3 = upos[b_rev[(k + 1 + best_shift) % n]]
+				new_tris.append(a1)
+				new_tris.append(a0)
+				new_tris.append(b0)
+				new_tris.append(a1)
+				new_tris.append(b0)
+				new_tris.append(b1)
+
+	# Pass 2: Cap individual planar holes (e.g. Structure_03_L, Structure_01_S, Structure_02_L_B, Door).
+	for i in loops.size():
+		if matched[i]:
+			continue
+		var lp: Array[int] = loops[i]
+		var info: Dictionary = infos[i]
+		var rad: float = float(info["radius"])
+		var max_err: float = float(info["plane_err"])
+		if max_err > maxf(0.08, rad * 0.20):
+			continue
+		var ctr: Vector3 = info["centroid"]
+		var n := lp.size()
+		for k in n:
+			var u: Vector3 = upos[lp[k]]
+			var v: Vector3 = upos[lp[(k + 1) % n]]
+			new_tris.append(v)
+			new_tris.append(u)
+			new_tris.append(ctr)
+
+	if new_tris.is_empty():
+		return {"changed": false, "arrays": arrays}
+
+	var out_arrays := arrays.duplicate()
+	var out_verts: PackedVector3Array = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+	var has_norm := arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array
+	var out_norms: PackedVector3Array = (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array).duplicate() if has_norm else PackedVector3Array()
+	var has_tan := arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array
+	var out_tans: PackedFloat32Array = (arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).duplicate() if has_tan else PackedFloat32Array()
+	var has_uv := arrays[Mesh.ARRAY_TEX_UV] is PackedVector2Array
+	var out_uvs: PackedVector2Array = (arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array).duplicate() if has_uv else PackedVector2Array()
+	var has_uv2 := arrays[Mesh.ARRAY_TEX_UV2] is PackedVector2Array
+	var out_uvs2: PackedVector2Array = (arrays[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).duplicate() if has_uv2 else PackedVector2Array()
+	var has_col := arrays[Mesh.ARRAY_COLOR] is PackedColorArray
+	var out_cols: PackedColorArray = (arrays[Mesh.ARRAY_COLOR] as PackedColorArray).duplicate() if has_col else PackedColorArray()
+	var out_idx: PackedInt32Array = idx.duplicate() if has_index else PackedInt32Array()
+
+	var ti := 0
+	while ti + 2 < new_tris.size():
+		var p0: Vector3 = new_tris[ti]
+		var p1: Vector3 = new_tris[ti + 1]
+		var p2: Vector3 = new_tris[ti + 2]
+		ti += 3
+		var raw_n := (p2 - p0).cross(p1 - p0)
+		if raw_n.length_squared() < 1e-10:
+			continue
+		var nrm := raw_n.normalized()
+		var tan_v := (p1 - p0)
+		tan_v = tan_v - nrm * tan_v.dot(nrm)
+		if tan_v.length_squared() < 1e-8:
+			tan_v = Vector3.RIGHT if absf(nrm.x) < 0.9 else Vector3.UP
+			tan_v = tan_v - nrm * tan_v.dot(nrm)
+		tan_v = tan_v.normalized()
+		var base_v := out_verts.size()
+		for p in [p0, p1, p2]:
+			out_verts.append(p)
+			if has_norm:
+				out_norms.append(nrm)
+			if has_tan:
+				out_tans.append(tan_v.x)
+				out_tans.append(tan_v.y)
+				out_tans.append(tan_v.z)
+				out_tans.append(1.0)
+			if has_uv or has_uv2:
+				var uv := _box_project_uv(p, nrm)
+				if has_uv:
+					out_uvs.append(uv)
+				if has_uv2:
+					out_uvs2.append(uv)
+			if has_col:
+				out_cols.append(Color.WHITE)
+		if has_index:
+			out_idx.append(base_v)
+			out_idx.append(base_v + 1)
+			out_idx.append(base_v + 2)
+
+	out_arrays[Mesh.ARRAY_VERTEX] = out_verts
+	if has_norm:
+		out_arrays[Mesh.ARRAY_NORMAL] = out_norms
+	if has_tan:
+		out_arrays[Mesh.ARRAY_TANGENT] = out_tans
+	if has_uv:
+		out_arrays[Mesh.ARRAY_TEX_UV] = out_uvs
+	if has_uv2:
+		out_arrays[Mesh.ARRAY_TEX_UV2] = out_uvs2
+	if has_col:
+		out_arrays[Mesh.ARRAY_COLOR] = out_cols
+	if has_index:
+		out_arrays[Mesh.ARRAY_INDEX] = out_idx
+	return {"changed": true, "arrays": out_arrays}
+
+func _describe_boundary_loop(lp: Array[int], upos: Array[Vector3]) -> Dictionary:
+	var n := lp.size()
+	var ctr := Vector3.ZERO
+	for vi in lp:
+		ctr += upos[vi]
+	ctr /= float(n)
+	# Newell polygon normal gives consistent orientation & plane even for slightly non-planar loops.
+	var nrm := Vector3.ZERO
+	for k in n:
+		var a: Vector3 = upos[lp[k]] - ctr
+		var b: Vector3 = upos[lp[(k + 1) % n]] - ctr
+		nrm += a.cross(b)
+	if nrm.length_squared() > 1e-8:
+		nrm = nrm.normalized()
+	else:
+		nrm = Vector3.ZERO
+	var rad := 0.0
+	var plane_err := 0.0
+	for vi in lp:
+		var rel: Vector3 = upos[vi] - ctr
+		rad += rel.length()
+		if nrm != Vector3.ZERO:
+			plane_err = maxf(plane_err, absf(rel.dot(nrm)))
+	rad /= float(n)
+	return {
+		"centroid": ctr,
+		"normal": nrm,
+		"radius": rad,
+		"plane_err": plane_err,
+	}
+
+func _box_project_uv(p: Vector3, n: Vector3) -> Vector2:
+	var an := Vector3(absf(n.x), absf(n.y), absf(n.z))
+	if an.y >= an.x and an.y >= an.z:
+		return Vector2(p.x, p.z) * 0.25
+	elif an.x >= an.z:
+		return Vector2(p.z, p.y) * 0.25
+	return Vector2(p.x, p.y) * 0.25
 
 func _apply_mirror_x(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
