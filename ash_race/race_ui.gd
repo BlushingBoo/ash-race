@@ -24,6 +24,7 @@ signal close_results
 signal back_requested
 signal challenge_preset_selected(kind: String)
 signal challenge_tab_selected(kind: String)
+signal challenge_period_step(delta: int)
 signal challenge_scope_selected(scope: String)
 signal challenge_refresh
 signal challenge_quick_start(kind: String)
@@ -83,6 +84,8 @@ var length_buttons: Dictionary = {}
 var challenge_preset_buttons: Dictionary = {}
 var challenge_panel: PanelContainer
 var challenge_tab_buttons: Dictionary = {}
+var challenge_prev_button: Button
+var challenge_next_button: Button
 var challenge_scope_buttons: Dictionary = {}
 var challenge_meta_label: Label
 var challenge_status_label: Label
@@ -851,12 +854,18 @@ func _ready() -> void:
 		challenge_tab_buttons[tkind] = tbtn
 
 	var ch_meta_row := HBoxContainer.new()
-	ch_meta_row.add_theme_constant_override("separation", 10)
+	ch_meta_row.add_theme_constant_override("separation", 6)
 	ch_outer.add_child(ch_meta_row)
 
-	challenge_meta_label = _menu_label("", 11, Color(0.86, 0.80, 0.72, 1.0))
+	challenge_prev_button = _menu_button("<", 12, func(): challenge_period_step.emit(-1), HORIZONTAL_ALIGNMENT_CENTER)
+	ch_meta_row.add_child(challenge_prev_button)
+
+	challenge_meta_label = _menu_label("", 10, Color(0.86, 0.80, 0.72, 1.0))
 	challenge_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ch_meta_row.add_child(challenge_meta_label)
+
+	challenge_next_button = _menu_button(">", 12, func(): challenge_period_step.emit(1), HORIZONTAL_ALIGNMENT_CENTER)
+	ch_meta_row.add_child(challenge_next_button)
 
 	challenge_scope_buttons.clear()
 	for sdef in [
@@ -868,7 +877,8 @@ func _ready() -> void:
 		var sbtn := _menu_button(String(sdef["label"]), 11, func(): challenge_scope_selected.emit(sk), HORIZONTAL_ALIGNMENT_CENTER)
 		ch_meta_row.add_child(sbtn)
 		challenge_scope_buttons[sk] = sbtn
-	ch_meta_row.add_child(_menu_button("REFRESH", 11, func(): challenge_refresh.emit(), HORIZONTAL_ALIGNMENT_RIGHT))
+	var ch_refresh_btn := _menu_button("REFRESH", 11, func(): challenge_refresh.emit(), HORIZONTAL_ALIGNMENT_RIGHT)
+	ch_meta_row.add_child(ch_refresh_btn)
 
 	var ch_board_frame := PanelContainer.new()
 	ch_board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -906,15 +916,18 @@ func _ready() -> void:
 	# Explicit vertical focus links across the non-focusable leaderboard table so controller D-pad/stick flows cleanly.
 	var first_scope_btn: Button = challenge_scope_buttons.get("global", null)
 	for tbtn in challenge_tab_buttons.values():
-		if tbtn is Button and first_scope_btn != null:
-			tbtn.focus_neighbor_bottom = tbtn.get_path_to(first_scope_btn)
+		if tbtn is Button and challenge_prev_button != null:
+			tbtn.focus_neighbor_bottom = tbtn.get_path_to(challenge_prev_button)
+	challenge_prev_button.focus_neighbor_bottom = challenge_prev_button.get_path_to(ch_back_btn)
+	challenge_next_button.focus_neighbor_bottom = challenge_next_button.get_path_to(ch_back_btn)
 	for sbtn in challenge_scope_buttons.values():
 		if sbtn is Button:
 			sbtn.focus_neighbor_bottom = sbtn.get_path_to(challenge_start_button)
+	ch_refresh_btn.focus_neighbor_bottom = ch_refresh_btn.get_path_to(challenge_start_button)
 	ch_back_btn.focus_neighbor_right = ch_back_btn.get_path_to(challenge_start_button)
 	challenge_start_button.focus_neighbor_left = challenge_start_button.get_path_to(ch_back_btn)
+	ch_back_btn.focus_neighbor_top = ch_back_btn.get_path_to(challenge_prev_button)
 	if first_scope_btn != null:
-		ch_back_btn.focus_neighbor_top = ch_back_btn.get_path_to(first_scope_btn)
 		challenge_start_button.focus_neighbor_top = challenge_start_button.get_path_to(first_scope_btn)
 
 func _on_start_nav_pressed() -> void:
@@ -1390,10 +1403,14 @@ func ensure_menu_focus() -> void:
 	elif menu_panel.visible and lobby_box.visible:
 		focus_lobby_default()
 
-func update_challenge_menu(kind: String, scope: String, meta_text: String, status_text: String, entries: Array) -> void:
+func update_challenge_menu(kind: String, scope: String, meta_text: String, status_text: String, entries: Array, can_next: bool = false, is_archived: bool = false) -> void:
 	_active_challenge_tab = kind
 	_paint_str_choice_buttons(challenge_tab_buttons, kind, true)
 	_paint_str_choice_buttons(challenge_scope_buttons, scope, true)
+	if challenge_next_button:
+		challenge_next_button.disabled = not can_next
+	if challenge_start_button:
+		challenge_start_button.text = "PRACTICE SEED" if is_archived else "QUICK START"
 	if challenge_meta_label:
 		challenge_meta_label.text = meta_text
 	if challenge_status_label:

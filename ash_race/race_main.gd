@@ -124,6 +124,7 @@ var _return_lobby_button: Button = null
 var _reopen_lobby_on_menu := false
 var mod_checksum := ""
 var _challenge_tab := "daily"
+var _challenge_offset := 0
 var _challenge_scope := "global"
 var _challenge_entries: Dictionary = {}
 var _challenge_status: Dictionary = {}
@@ -204,6 +205,7 @@ func _connect_ui() -> void:
 	ui.back_requested.connect(_close_submenu)
 	ui.challenge_preset_selected.connect(_apply_challenge_preset)
 	ui.challenge_tab_selected.connect(_on_challenge_tab_selected)
+	ui.challenge_period_step.connect(_on_challenge_period_step)
 	ui.challenge_scope_selected.connect(_on_challenge_scope_selected)
 	ui.challenge_refresh.connect(_on_challenge_refresh)
 	ui.challenge_quick_start.connect(_on_challenge_quick_start)
@@ -2707,8 +2709,26 @@ func _iso_week_key(dt: Dictionary) -> String:
 			week = 1
 	return "%04d-W%02d" % [iso_year, week]
 
-func _get_challenge_spec(kind: String, dt_override: Dictionary = {}) -> Dictionary:
+func _get_challenge_spec(kind: String, dt_override: Dictionary = {}, period_offset: int = 0) -> Dictionary:
 	var dt := dt_override if not dt_override.is_empty() else Time.get_datetime_dict_from_system(true)
+	var eff_offset := mini(0, period_offset)
+	if eff_offset < 0:
+		if kind == "monthly":
+			var total_months: int = int(dt.get("year", 2026)) * 12 + (int(dt.get("month", 1)) - 1) + eff_offset
+			var ny: int = int(floor(float(total_months) / 12.0))
+			var nm: int = ((total_months % 12) + 12) % 12 + 1
+			dt = {"year": ny, "month": nm, "day": 1, "weekday": 1}
+		else:
+			var step_days := 7 if kind == "weekly" else 1
+			var base_unix: int = Time.get_unix_time_from_datetime_dict({
+				"year": int(dt.get("year", 2026)),
+				"month": int(dt.get("month", 1)),
+				"day": int(dt.get("day", 1)),
+				"hour": 12,
+				"minute": 0,
+				"second": 0,
+			})
+			dt = Time.get_datetime_dict_from_unix_time(base_unix + eff_offset * step_days * 86400)
 	var year := int(dt.get("year", 2026))
 	var month := int(dt.get("month", 1))
 	var day := int(dt.get("day", 1))
@@ -2783,6 +2803,7 @@ func _open_challenge_menu(host: Node = null) -> void:
 		host = get_tree().current_scene.find_child("MainMenuUI", true, false)
 	if host == null:
 		host = get_tree().current_scene
+	_challenge_offset = 0
 	_show_submenu(host)
 	ui.show_challenge_menu()
 	_refresh_challenge_ui(true)
@@ -2790,6 +2811,14 @@ func _open_challenge_menu(host: Node = null) -> void:
 
 func _on_challenge_tab_selected(kind: String) -> void:
 	_challenge_tab = kind
+	_challenge_offset = 0
+	_refresh_challenge_ui(true)
+
+func _on_challenge_period_step(delta: int) -> void:
+	var next_off := mini(0, _challenge_offset + delta)
+	if next_off == _challenge_offset:
+		return
+	_challenge_offset = next_off
 	_refresh_challenge_ui(true)
 
 func _on_challenge_scope_selected(scope: String) -> void:
@@ -2800,7 +2829,7 @@ func _on_challenge_refresh() -> void:
 	_refresh_challenge_ui(true)
 
 func _on_challenge_quick_start(kind: String) -> void:
-	var spec := _get_challenge_spec(kind)
+	var spec := _get_challenge_spec(kind, {}, _challenge_offset)
 	practice_run = true
 	race_difficulty = int(spec["difficulty"])
 	race_length = int(spec["length"])
@@ -2813,19 +2842,20 @@ func _on_challenge_quick_start(kind: String) -> void:
 	_begin_local_race(race_seed, race_difficulty, 0, 0, race_length)
 
 func _refresh_challenge_ui(fetch_remote: bool = false) -> void:
-	var spec := _get_challenge_spec(_challenge_tab)
+	var spec := _get_challenge_spec(_challenge_tab, {}, _challenge_offset)
 	var bname := String(spec["board_name"])
 	var diff_str: String = gen.difficulty_name(int(spec["difficulty"]))
 	var len_m: int = int(gen.length_depth(int(spec["length"])))
-	var meta_text := "%s  •  %s %dm  •  Seed %d  •  Build %s" % [
-		String(spec["period"]), diff_str, len_m, int(spec["seed"]), String(spec["hash"])
+	var arch_tag := " (Archived)" if _challenge_offset < 0 else ""
+	var meta_text := "%s%s  •  %s %dm  •  Seed %d  •  %s" % [
+		String(spec["period"]), arch_tag, diff_str, len_m, int(spec["seed"]), String(spec["hash"])
 	]
 	if fetch_remote:
 		_challenge_status[bname] = "Loading Steam leaderboard..."
-		net.fetch_leaderboard(bname, _challenge_scope)
+		net.fetch_leaderboard(bname, _challenge_scope, _challenge_offset == 0)
 	var entries: Array = _challenge_entries.get(bname, [])
 	var status_text: String = String(_challenge_status.get(bname, ""))
-	ui.update_challenge_menu(_challenge_tab, _challenge_scope, meta_text, status_text, entries)
+	ui.update_challenge_menu(_challenge_tab, _challenge_scope, meta_text, status_text, entries, _challenge_offset < 0, _challenge_offset < 0)
 
 func _on_leaderboard_loaded(board_name: String, entries: Array, status_text: String) -> void:
 	_challenge_entries[board_name] = entries
@@ -2841,7 +2871,7 @@ func _on_leaderboard_loaded(board_name: String, entries: Array, status_text: Str
 	else:
 		_challenge_status[board_name] = "%d climbers ranked" % entries.size()
 	if ui.challenge_menu_open():
-		var cur_spec := _get_challenge_spec(_challenge_tab)
+		var cur_spec := _get_challenge_spec(_challenge_tab, {}, _challenge_offset)
 		if String(cur_spec["board_name"]) == board_name:
 			_refresh_challenge_ui(false)
 

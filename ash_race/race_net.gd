@@ -1032,7 +1032,7 @@ func _local_steam_id() -> int:
 		return int(steam.getSteamID())
 	return 0
 
-func fetch_leaderboard(board_name: String, scope: String = "global") -> void:
+func fetch_leaderboard(board_name: String, scope: String = "global", allow_create: bool = true) -> void:
 	if not steam_available or steam == null or not steam.has_method("findOrCreateLeaderboard") or not steam.has_method("downloadLeaderboardEntries"):
 		leaderboard_loaded.emit(board_name, [], "Steam is offline — Quick Start still works locally.")
 		return
@@ -1046,6 +1046,7 @@ func fetch_leaderboard(board_name: String, scope: String = "global") -> void:
 		"action": "download",
 		"board": board_name,
 		"scope": scope,
+		"allow_create": allow_create,
 	})
 	_pump_leaderboard_queue()
 
@@ -1067,6 +1068,10 @@ func _pump_leaderboard_queue() -> void:
 	var board_name: String = String(_lb_active.get("board", ""))
 	if _lb_handles.has(board_name):
 		_execute_active_leaderboard_op(int(_lb_handles[board_name]))
+		return
+	var allow_create: bool = bool(_lb_active.get("allow_create", true))
+	if not allow_create and steam.has_method("findLeaderboard"):
+		steam.findLeaderboard(board_name)
 		return
 	var sort_asc := _steam_const("LEADERBOARD_SORT_METHOD_ASCENDING", 1)
 	var disp_ms := _steam_const("LEADERBOARD_DISPLAY_TYPE_TIME_MILLISECONDS", 3)
@@ -1100,11 +1105,13 @@ func _on_leaderboard_find_result(handle: int, found: int) -> void:
 	var action: String = String(_lb_active.get("action", ""))
 	if found != 1 or handle == 0:
 		var failed_score_ms := int(_lb_active.get("score_ms", 0))
+		var was_allow_create: bool = bool(_lb_active.get("allow_create", true))
 		_lb_active = {}
 		if action == "upload":
 			leaderboard_submitted.emit(board_name, false, failed_score_ms, 0, false)
 		else:
-			leaderboard_loaded.emit(board_name, [], "Steam leaderboard unavailable for this build.")
+			var empty_msg := "Steam leaderboard unavailable for this build." if was_allow_create else "No leaderboard recorded for this period."
+			leaderboard_loaded.emit(board_name, [], empty_msg)
 		_pump_leaderboard_queue()
 		return
 	_lb_handles[board_name] = handle
