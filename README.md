@@ -6,10 +6,10 @@ Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It 
 
 ## Download (v1.0.0)
 
-Visit the **Releases** page on GitHub to grab either option:
+Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-race/releases/latest):
 
-- **Windows Installer (`AshRace-v1.0.0-Setup.exe`)** — *(Recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
-- **Portable ZIP (`AshRace-v1.0.0.zip`)** — Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.0.0-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-Setup.exe)** — *(Recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **[AshRace-v1.0.0.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0.zip)** — Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
 
 ## What the mod adds
 
