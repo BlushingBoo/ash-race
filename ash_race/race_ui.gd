@@ -58,7 +58,7 @@ var depth_current_label: Label
 var depth_checkpoint_label: Label
 
 var top_right_hud: VBoxContainer
-var timer_label: Label
+var timer_label: TabularTimerControl
 var lives_deaths_label: Label
 
 var menu_panel: PanelContainer
@@ -414,19 +414,20 @@ func _ready() -> void:
 	top_right_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_right_hud.visible = false
 
-	timer_label = Label.new()
-	timer_label.text = "00:00:00.00"
-	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if _bold_font:
-		timer_label.add_theme_font_override("font", _bold_font)
-	timer_label.add_theme_font_size_override("font_size", 15)
-	timer_label.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84, 1.0))
-	timer_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.015, 0.96))
-	timer_label.add_theme_constant_override("outline_size", 3)
-	timer_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-	timer_label.add_theme_constant_override("shadow_offset_x", 1)
-	timer_label.add_theme_constant_override("shadow_offset_y", 1)
+	timer_label = TabularTimerControl.new()
+	timer_label.name = "TimerLabel"
+	timer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timer_label.setup(
+		_bold_font if _bold_font else ThemeDB.fallback_font,
+		15,
+		Color(0.96, 0.92, 0.84, 1.0),
+		Color(0.03, 0.02, 0.015, 0.96),
+		3,
+		Color(0.0, 0.0, 0.0, 0.85),
+		Vector2(1.0, 1.0)
+	)
+	timer_label.text = "00:00:00.00"
 	top_right_hud.add_child(timer_label)
 
 	lives_deaths_label = Label.new()
@@ -1233,6 +1234,89 @@ func _menu_line_edit(placeholder: String, min_width: float, max_len: int = 32) -
 	edit.add_theme_stylebox_override("focus", focus_sb)
 	edit.add_theme_stylebox_override("read_only", normal_sb)
 	return edit
+
+
+class TabularTimerControl extends Control:
+	var _font: Font = null
+	var _font_size: int = 15
+	var _color: Color = Color(0.96, 0.92, 0.84, 1.0)
+	var _outline_color: Color = Color(0.03, 0.02, 0.015, 0.96)
+	var _outline_size: int = 3
+	var _shadow_color: Color = Color(0.0, 0.0, 0.0, 0.85)
+	var _shadow_offset: Vector2 = Vector2(1.0, 1.0)
+	var _digit_w: float = 9.0
+	var _colon_w: float = 5.0
+	var _dot_w: float = 6.0
+	var _ascent: float = 12.0
+	var _height: float = 16.0
+	var _char_widths: Dictionary = {}
+
+	var text: String = "00:00:00.00":
+		set(value):
+			if text == value:
+				return
+			text = value
+			queue_redraw()
+
+	func setup(p_font: Font, p_font_size: int, p_color: Color, p_outline_color: Color, p_outline_size: int, p_shadow_color: Color, p_shadow_offset: Vector2) -> void:
+		_font = p_font
+		_font_size = p_font_size
+		_color = p_color
+		_outline_color = p_outline_color
+		_outline_size = p_outline_size
+		_shadow_color = p_shadow_color
+		_shadow_offset = p_shadow_offset
+		_char_widths.clear()
+		if _font == null:
+			return
+		var max_dw := 0.0
+		for i in 10:
+			var ch := str(i)
+			var w := _font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x
+			_char_widths[ch] = w
+			max_dw = maxf(max_dw, w)
+		_digit_w = ceilf(max_dw)
+		var cw_colon := _font.get_string_size(":", HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x
+		var cw_dot := _font.get_string_size(".", HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x
+		_char_widths[":"] = cw_colon
+		_char_widths["."] = cw_dot
+		_colon_w = ceilf(cw_colon)
+		_dot_w = ceilf(cw_dot)
+		_ascent = _font.get_ascent(_font_size)
+		_height = ceilf(_font.get_height(_font_size))
+		custom_minimum_size = Vector2(_digit_w * 8.0 + _colon_w * 2.0 + _dot_w + 4.0, _height)
+		queue_redraw()
+
+	func _slot_width(ch: String) -> float:
+		if ch == ":":
+			return _colon_w
+		if ch == ".":
+			return _dot_w
+		if ch >= "0" and ch <= "9":
+			return _digit_w
+		if _font == null:
+			return _digit_w
+		return ceilf(_font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x)
+
+	func _draw() -> void:
+		if _font == null or text.is_empty():
+			return
+		var total_w := 0.0
+		for i in text.length():
+			total_w += _slot_width(text.substr(i, 1))
+		var x := floorf(size.x - total_w)
+		var y := floorf((size.y - _height) * 0.5 + _ascent)
+		for i in text.length():
+			var ch := text.substr(i, 1)
+			var sw := _slot_width(ch)
+			var cw: float = float(_char_widths.get(ch, _font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x))
+			var cx := floorf(x + (sw - cw) * 0.5)
+			if _shadow_color.a > 0.0:
+				draw_string(_font, Vector2(cx + _shadow_offset.x, y + _shadow_offset.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size, _shadow_color)
+			if _outline_size > 0 and _outline_color.a > 0.0:
+				draw_string_outline(_font, Vector2(cx, y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size, _outline_size, _outline_color)
+			draw_string(_font, Vector2(cx, y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size, _color)
+			x += sw
 
 
 class ColorDotControl extends Control:
