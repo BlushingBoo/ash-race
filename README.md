@@ -4,13 +4,13 @@ Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It 
 
 > This repository contains only the mod. It does not include Idols of Ash—you need your own copy of the game.
 
-## Download (v1.0.0)
+## Download (v1.1.0)
 
 Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-race/releases/latest):
 
-- **[AshRace-v1.0.0-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
-- **[AshRace-v1.0.0.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
-- **[AshRace-v1.0.0-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.0.0-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
+- **[AshRace-v1.1.0-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.0-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **[AshRace-v1.1.0.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.0.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.1.0-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.0-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
 
 ## What the mod adds
 
@@ -39,7 +39,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 1: Windows Installer (recommended)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Run `AshRace-v1.0.0-Setup.exe`.
+2. Run `AshRace-v1.1.0-Setup.exe`.
 3. Confirm your `IdolsOfAsh` folder (auto-detected from Steam) and click **Install**.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -47,7 +47,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 2: Portable ZIP (`install.bat`)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Extract `AshRace-v1.0.0.zip`.
+2. Extract `AshRace-v1.1.0.zip`.
 3. Run `install.bat`. It will automatically locate your Steam `IdolsOfAsh` folder. If Steam isn't detected, copy `install.bat`, `override.cfg`, and the `ash_race` folder next to `idols_of_ash.exe` and run `install.bat` again.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -58,7 +58,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 > - **MicroSD card + internal storage (`compatdata`):** On Steam Deck, if *Idols of Ash* is installed on a microSD card, Steam often stores its Proton `compatdata/<APPID>/` prefix on **internal storage** (`~/.local/share/Steam/steamapps/compatdata/<APPID>/`) instead of on the microSD card. Older versions of `install.sh` (including `v1.0.0`) assumed `compatdata` was on the same drive as the game and could create an unused folder on the microSD card. If the script doesn't place the files in the active prefix, copy the 6 `.gd` scripts manually into the real `compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/` folder on internal storage (while keeping `override.cfg` next to `idols_of_ash.exe`).
 
 1. Switch **Idols of Ash** to **Proton** in Steam (see above), start it once, then quit, so the prefix and user folder are created.
-2. Extract `AshRace-v1.0.0-linux.tar.gz` and run:
+2. Extract `AshRace-v1.1.0-linux.tar.gz` and run:
    ```bash
    bash install.sh
    ```
