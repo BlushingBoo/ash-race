@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Dist = Join-Path $Repo "dist"
 $VerNum = $Version.TrimStart("v")
