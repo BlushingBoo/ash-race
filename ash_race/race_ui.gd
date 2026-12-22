@@ -93,6 +93,7 @@ var mode_button: Button
 var lives_slider: HSlider
 var lives_value_label: Label
 var rules_hint_label: Label
+var leaderboard_warning_label: Label
 var role_button: Button
 var team_row: HBoxContainer
 var team_button: Button
@@ -647,6 +648,11 @@ func _ready() -> void:
 	rules_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_col.add_child(rules_hint_label)
 
+	leaderboard_warning_label = _menu_label("Note: Team races cannot submit times to Steam leaderboards.", 10, Color(1.0, 0.68, 0.32, 1.0))
+	leaderboard_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	leaderboard_warning_label.visible = false
+	left_col.add_child(leaderboard_warning_label)
+
 	# RIGHT COLUMN: MULTIPLAYER (Role/Team, Steam, Direct, compact Lobby Roster)
 	var right_col := VBoxContainer.new()
 	right_col.add_theme_constant_override("separation", 6)
@@ -958,6 +964,8 @@ func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, tea
 			rules_hint_label.text = "Fixed seed active. Clear or click REROLL to change."
 		else:
 			rules_hint_label.text = "Leave seed blank to randomize on start."
+	if leaderboard_warning_label:
+		leaderboard_warning_label.visible = (game_mode != 0)
 
 	if role_button:
 		role_button.text = "SPECTATOR" if role == "spectator" else "CLIMBER"

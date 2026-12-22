@@ -2269,12 +2269,13 @@ func _on_local_finish() -> void:
 		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
-	var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
-	if not finished_ch.is_empty():
-		var score_ms := maxi(1, int(round(local_finish_time * 1000.0)))
-		var bname := String(finished_ch["board_name"])
-		_log("Submitting %s time %dms to %s" % [String(finished_ch["label"]), score_ms, bname])
-		net.submit_leaderboard_score(bname, score_ms)
+	if race_mode == 0:
+		var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
+		if not finished_ch.is_empty():
+			var score_ms := maxi(1, int(round(local_finish_time * 1000.0)))
+			var bname := String(finished_ch["board_name"])
+			_log("Submitting %s time %dms to %s" % [String(finished_ch["label"]), score_ms, bname])
+			net.submit_leaderboard_score(bname, score_ms)
 	_refresh_results()
 
 func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -1.0, from_team_rush_elim: bool = false) -> void:
