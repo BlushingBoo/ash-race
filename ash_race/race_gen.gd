@@ -298,7 +298,12 @@ func generate(seed_value: int, difficulty: int, length_id: int = -1) -> Dictiona
 	var bottom_y := finish_y - 8.0
 
 	var spawn_angle := rng.randf_range(0.0, TAU)
+	var finish_depth := -finish_y
 	var cp_every: float = float(diff_spec.get("cp_every", 230.0))
+	# Compute naive checkpoint band count for this depth, round to the nearest integer,
+	# and space bands evenly so the finish line sits one extra checkpoint interval past the final band.
+	var cp_band_count: int = maxi(1, roundi(finish_depth / cp_every - 1.0))
+	var cp_spacing: float = finish_depth / float(cp_band_count + 1)
 	var cur_axis := fposmod(spawn_angle + rng.randf_range(1.2, 2.2), TAU)
 	var biome_schedule := _build_biome_schedule(rng, depth, cur_axis)
 
@@ -322,7 +327,7 @@ func generate(seed_value: int, difficulty: int, length_id: int = -1) -> Dictiona
 	var angle := cur_axis
 	var last_stand := spawn_stand
 	var last_angle := spawn_angle
-	var last_checkpoint_depth := 0.0
+	var next_checkpoint_idx := 1
 	var last_heal_depth := 0.0
 	var centipede_depths: Array = spec.get("centipede_depths", []) if bool(spec["centipede"]) else []
 	var next_centipede_idx := 0
@@ -394,10 +399,11 @@ func generate(seed_value: int, difficulty: int, length_id: int = -1) -> Dictiona
 			})
 
 		# Blue Pyrelight checkpoints ONLY here (nowhere else in the world).
-		# Checkpoint spacing follows difficulty: Ash 230m, Nightmare 345m (~33% fewer), Cinder 460m (50% fewer).
-		if depth_now - last_checkpoint_depth >= cp_every:
+		# Anchor each band to its evenly-spaced target depth (nearest bay) so drift never accumulates
+		# and the finish line sits one full checkpoint interval below the final band.
+		if next_checkpoint_idx <= cp_band_count and depth_now >= float(next_checkpoint_idx) * cp_spacing - 0.5 * base_bay:
 			_place_checkpoint_band(pieces, checkpoints, shell, rng, biome, stand, bay_angle, y, bonus_spots)
-			last_checkpoint_depth = depth_now
+			next_checkpoint_idx += 1
 
 		# Healing pickups stay at the same density per distance, skipping spots right next to a checkpoint kiln.
 		if depth_now - last_heal_depth >= float(spec["heals_every"]):
