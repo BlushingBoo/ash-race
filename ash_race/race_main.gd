@@ -1243,7 +1243,7 @@ func _update_race_hud(prefix: String) -> void:
 				my_rank = i + 1
 				break
 	ui.show_hud(_hud_text(prefix, ranking, my_rank), show_race_hud)
-	ui.set_rank_badge(local_role == "climber", my_rank, racers.size(), local_conceded or local_forfeited)
+	ui.set_rank_badge(local_role == "climber" and racers.size() > 1, my_rank, racers.size(), local_conceded or local_forfeited)
 	var show_climber_hud := local_role == "climber" and not spectating
 	if show_climber_hud:
 		var cur_depth := 0.0
