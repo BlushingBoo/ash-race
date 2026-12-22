@@ -273,12 +273,19 @@ func difficulty_name(difficulty: int) -> String:
 	var spec: Dictionary = DIFFICULTIES.get(difficulty, DIFFICULTIES[1])
 	return String(spec["name"])
 
+func length_depth(length_id: int) -> float:
+	var spec: Dictionary = DIFFICULTIES.get(length_id, DIFFICULTIES[1])
+	return float(spec["depth"])
+
 func biome_display_name(biome_id: String) -> String:
 	return String(BIOME_DISPLAY_NAMES.get(biome_id, biome_id.capitalize()))
 
-func generate(seed_value: int, difficulty: int) -> Dictionary:
+func generate(seed_value: int, difficulty: int, length_id: int = -1) -> Dictionary:
 	_active_biome = ""
-	var spec: Dictionary = DIFFICULTIES.get(difficulty, DIFFICULTIES[1])
+	# Climbing difficulty picks the balance and finish lighting. Cave length picks the shaft itself.
+	if not DIFFICULTIES.has(length_id):
+		length_id = difficulty if DIFFICULTIES.has(difficulty) else 1
+	var spec: Dictionary = DIFFICULTIES[length_id]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 
@@ -386,7 +393,7 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 			})
 
 		# Blue Pyrelight checkpoints ONLY here (nowhere else in the world).
-		# Spacing scales with difficulty: Ash 230m, Nightmare 345m (~33% fewer), Cinder 460m (50% fewer).
+		# Checkpoint spacing follows cave length so each shaft keeps a similar number of stops.
 		if depth_now - last_checkpoint_depth >= cp_every:
 			_place_checkpoint_band(pieces, checkpoints, shell, rng, biome, stand, bay_angle, y, bonus_spots)
 			last_checkpoint_depth = depth_now
@@ -429,7 +436,9 @@ func generate(seed_value: int, difficulty: int) -> Dictionary:
 	return {
 		"seed": seed_value,
 		"difficulty": difficulty,
-		"name": spec["name"],
+		"length": length_id,
+		"name": String(DIFFICULTIES.get(difficulty, DIFFICULTIES[1])["name"]),
+		"length_name": String(spec["name"]),
 		"shaft_radius": radius,
 		"max_radius": float(shell["max_radius"]),
 		"top_y": top_y,

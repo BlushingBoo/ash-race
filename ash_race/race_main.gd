@@ -83,6 +83,7 @@ var race_seed := 1
 var has_custom_seed := false
 var custom_seed_value := 0
 var race_difficulty := 1
+var race_length := 1
 var race_mode := 0
 var race_team_mode := false
 var race_lives := 0
@@ -166,7 +167,6 @@ func _ready() -> void:
 	net.peer_left.connect(_drop_ghost)
 	mod_ready = true
 	_log("Ash Race loaded for Idols of Ash %s" % ProjectSettings.get_setting("application/config/version"))
-	_show_banner("Ash Race loaded. Open it from the main menu.")
 	call_deferred("_bind_steam_when_ready")
 
 func _connect_ui() -> void:
@@ -178,6 +178,7 @@ func _connect_ui() -> void:
 	ui.reroll.connect(_reroll)
 	ui.seed_changed.connect(_on_seed_changed)
 	ui.difficulty_selected.connect(_set_difficulty)
+	ui.length_selected.connect(_set_length)
 	ui.cycle_difficulty.connect(_cycle_difficulty)
 	ui.toggle_team_mode.connect(_toggle_team_mode)
 	ui.lives_changed.connect(_on_lives_changed)
@@ -438,7 +439,7 @@ func _on_seed_changed(raw_text: String) -> void:
 		custom_seed_value = abs(int(trimmed))
 		race_seed = custom_seed_value
 		if net.connected and net.is_host:
-			net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit)
+			net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit, race_length)
 	else:
 		has_custom_seed = false
 	_refresh_lobby_ui()
@@ -447,6 +448,7 @@ func _refresh_lobby_ui() -> void:
 	if race_active or not ui.menu_open():
 		return
 	var active_diff: int = race_difficulty if not net.connected else int(net.difficulty)
+	var active_length: int = race_length if not net.connected else int(net.length_id)
 	var active_seed: int = (custom_seed_value if has_custom_seed else race_seed) if not net.connected else int(net.seed_value)
 	var active_mode: int = race_mode if not net.connected else int(net.game_mode)
 	var active_teams: bool = active_mode != 0
@@ -454,7 +456,7 @@ func _refresh_lobby_ui() -> void:
 	var can_edit: bool = (not net.connected) or bool(net.is_host)
 	var can_invite_steam: bool = bool(net.steam_available) and int(net.lobby_id) != 0
 	var is_in_lobby: bool = bool(net.connected) or int(net.lobby_id) != 0
-	ui.update_lobby_controls(active_mode, active_diff, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby, has_custom_seed, active_seed)
+	ui.update_lobby_controls(active_mode, active_diff, local_role, local_team, active_lives, can_edit, can_invite_steam, is_in_lobby, has_custom_seed, active_seed, active_length)
 	var lines: PackedStringArray = []
 	if net.lobby_code != "":
 		lines.append("Lobby Code: %s" % net.lobby_code)
@@ -493,7 +495,7 @@ func _host_steam(difficulty: int) -> void:
 	race_difficulty = difficulty
 	var run_seed := _resolve_run_seed()
 	net.set_local_profile(local_role, local_team)
-	net.host_steam_lobby(_new_code(), run_seed, race_difficulty, race_mode, race_lives)
+	net.host_steam_lobby(_new_code(), run_seed, race_difficulty, race_mode, race_lives, race_length)
 
 func _join_steam(code: String) -> void:
 	if code.length() != 5:
@@ -506,6 +508,7 @@ func _host_direct() -> void:
 	var run_seed := _resolve_run_seed()
 	net.seed_value = run_seed
 	net.difficulty = race_difficulty
+	net.length_id = race_length
 	net.game_mode = race_mode
 	net.lives_limit = race_lives
 	net.set_local_profile(local_role, local_team)
@@ -526,7 +529,18 @@ func _set_difficulty(difficulty: int) -> void:
 	race_difficulty = clampi(difficulty, 0, 2)
 	ui.set_difficulty(race_difficulty)
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, race_difficulty, net.game_mode, net.lives_limit)
+		net.set_lobby_rules(net.seed_value, race_difficulty, net.game_mode, net.lives_limit, race_length)
+	_refresh_lobby_ui()
+
+func _set_length(length_id: int) -> void:
+	if net.connected and not net.is_host:
+		_on_net_error("Only the host can change the cave length.")
+		_refresh_lobby_ui()
+		return
+	race_length = length_id if length_id == 0 or length_id == 2 else 1
+	ui.set_length(race_length)
+	if net.connected:
+		net.set_lobby_rules(net.seed_value, net.difficulty, net.game_mode, net.lives_limit, race_length)
 	_refresh_lobby_ui()
 
 func _cycle_difficulty() -> void:
@@ -539,7 +553,7 @@ func _toggle_team_mode() -> void:
 	race_mode = (race_mode + 1) % 3
 	race_team_mode = race_mode != 0
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, net.difficulty, race_mode, net.lives_limit)
+		net.set_lobby_rules(net.seed_value, net.difficulty, race_mode, net.lives_limit, race_length)
 	_refresh_lobby_ui()
 
 func _on_lives_changed(lives: int) -> void:
@@ -549,7 +563,7 @@ func _on_lives_changed(lives: int) -> void:
 		return
 	race_lives = clamped
 	if net.connected:
-		net.set_lobby_rules(net.seed_value, net.difficulty, net.game_mode, race_lives)
+		net.set_lobby_rules(net.seed_value, net.difficulty, net.game_mode, race_lives, race_length)
 	_refresh_lobby_ui()
 
 func _toggle_role() -> void:
@@ -571,14 +585,14 @@ func _reroll() -> void:
 	custom_seed_value = race_seed
 	ui.set_seed_display(str(race_seed), true)
 	if net.connected:
-		net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit)
+		net.set_lobby_rules(race_seed, net.difficulty, net.game_mode, net.lives_limit, race_length)
 	_refresh_lobby_ui()
 
 func _start_practice(difficulty: int) -> void:
 	practice_run = true
 	race_difficulty = difficulty
 	var run_seed := _resolve_run_seed()
-	_begin_local_race(run_seed, race_difficulty, race_mode, race_lives)
+	_begin_local_race(run_seed, race_difficulty, race_mode, race_lives, race_length)
 
 func _start_lobby_race() -> void:
 	if not net.connected:
@@ -590,21 +604,24 @@ func _start_lobby_race() -> void:
 	practice_run = false
 	net.start_race()
 
-func _on_race_started(seed_value: int, difficulty: int, game_mode: int, lives_limit: int = 0) -> void:
+func _on_race_started(seed_value: int, difficulty: int, game_mode: int, lives_limit: int = 0, length_id: int = -1) -> void:
 	practice_run = false
-	_begin_local_race(seed_value, difficulty, game_mode, lives_limit)
+	_begin_local_race(seed_value, difficulty, game_mode, lives_limit, length_id)
 
-func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, lives_limit: int = 0) -> void:
+func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, lives_limit: int = 0, length_id: int = -1) -> void:
 	get_tree().paused = false
 	leaving = false
 	_reopen_lobby_on_menu = false
 	respawning = false
 	race_seed = seed_value
 	race_difficulty = difficulty
+	race_length = length_id if length_id == 0 or length_id == 2 else (race_length if length_id < 0 else 1)
 	race_mode = clampi(game_mode, 0, 2)
 	race_team_mode = race_mode != 0
 	race_lives = clampi(lives_limit, 0, 99)
 	if practice_run or not net.connected:
+		net.difficulty = race_difficulty
+		net.length_id = race_length
 		net.game_mode = race_mode
 		net.lives_limit = race_lives
 		net.standings.clear()
@@ -640,7 +657,7 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	_reset_player_colors(seed_value)
 	_clear_spectate_camera()
 	_apply_balance(difficulty)
-	var layout: Dictionary = gen.generate(seed_value, difficulty)
+	var layout: Dictionary = gen.generate(seed_value, difficulty, race_length)
 	var world: Node3D = world_script.new()
 	world.build(layout)
 	world.finished.connect(_on_local_finish)
@@ -650,7 +667,7 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	ui.hide_all()
 	_restore_menu_nodes()
 	Game.request_hide_mouse_next_frame()
-	_log("Race start seed %d difficulty %s mode=%s role=%s" % [seed_value, gen.difficulty_name(difficulty), MODE_NAMES[race_mode], local_role])
+	_log("Race start seed %d climb %s length %dm mode=%s role=%s" % [seed_value, gen.difficulty_name(difficulty), int(gen.length_depth(race_length)), MODE_NAMES[race_mode], local_role])
 
 func _enter_initial_spectator() -> void:
 	if not race_active or local_role != "spectator":
@@ -1170,8 +1187,8 @@ func _hud_text(prefix: String, ranking: Dictionary = {}, my_rank: int = -1) -> S
 		stat_str = ("lives %d/%d" % [maxi(0, race_lives - deaths), race_lives]) if race_lives > 0 else ("falls %d" % deaths)
 	var biome_str := _current_biome_label(depth)
 	var biome_part := ("  •  %s" % biome_str) if biome_str != "" else ""
-	var line := "ASH RACE  %s  seed %d%s\n%s   depth %dm   place %s   %s" % [
-		gen.difficulty_name(race_difficulty), race_seed, biome_part, time_str, int(depth), place_str, stat_str
+	var line := "ASH RACE  %s  %dm  seed %d%s\n%s   depth %dm   place %s   %s" % [
+		gen.difficulty_name(race_difficulty), int(gen.length_depth(race_length)), race_seed, biome_part, time_str, int(depth), place_str, stat_str
 	]
 	if _is_team_rush():
 		var by_team: Dictionary = ranking["team_rush"].get("by_team", {})
@@ -1205,7 +1222,7 @@ func _update_scorecard(delta: float) -> void:
 	var racers: Array = ranking["racers"]
 	var spec_count := int(ranking["spectator_count"])
 	var lives_tag := ("  •  %d %s" % [race_lives, "Team Lives" if _is_team_rush() else "Lives"]) if race_lives > 0 else ""
-	var title := "ASH RACE  •  %s%s  •  %s" % [gen.difficulty_name(race_difficulty), lives_tag, ui.format_time(race_time)]
+	var title := "ASH RACE  •  %s  •  %dm%s  •  %s" % [gen.difficulty_name(race_difficulty), int(gen.length_depth(race_length)), lives_tag, ui.format_time(race_time)]
 	var team_banner := ""
 	if _is_team_rush():
 		var by_team: Dictionary = ranking["team_rush"].get("by_team", {})

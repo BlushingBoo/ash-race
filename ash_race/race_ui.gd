@@ -8,6 +8,7 @@ signal practice(difficulty: int)
 signal reroll
 signal seed_changed(seed_text: String)
 signal difficulty_selected(difficulty: int)
+signal length_selected(length_id: int)
 signal cycle_difficulty
 signal toggle_team_mode
 signal lives_changed(lives: int)
@@ -71,6 +72,7 @@ var ip_edit: LineEdit
 var seed_edit: LineEdit
 var reroll_button: Button
 var difficulty_buttons: Dictionary = {}
+var length_buttons: Dictionary = {}
 var mode_button: Button
 var lives_slider: HSlider
 var lives_value_label: Label
@@ -497,21 +499,40 @@ func _ready() -> void:
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	left_col.add_child(title_lbl)
 
-	var diff_list := VBoxContainer.new()
-	diff_list.add_theme_constant_override("separation", 2)
-	left_col.add_child(diff_list)
-	var diff_defs := [
-		{"id": 1, "label": "ASH", "depth": "2500m"},
-		{"id": 2, "label": "NIGHTMARE", "depth": "4000m"},
-		{"id": 0, "label": "CINDER", "depth": "6000m"},
+	var pick_row := HBoxContainer.new()
+	pick_row.add_theme_constant_override("separation", 14)
+	pick_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.add_child(pick_row)
+
+	var climb_col := VBoxContainer.new()
+	climb_col.add_theme_constant_override("separation", 1)
+	climb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_row.add_child(climb_col)
+	climb_col.add_child(_menu_label("CLIMB", 12, Color(0.78, 0.74, 0.68, 1.0)))
+
+	var length_col := VBoxContainer.new()
+	length_col.add_theme_constant_override("separation", 1)
+	length_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_row.add_child(length_col)
+	length_col.add_child(_menu_label("LENGTH", 12, Color(0.78, 0.74, 0.68, 1.0)))
+
+	var run_defs := [
+		{"id": 1, "climb": "ASH", "length": "2500m"},
+		{"id": 2, "climb": "NIGHTMARE", "length": "4000m"},
+		{"id": 0, "climb": "CINDER", "length": "6000m"},
 	]
 	difficulty_buttons.clear()
-	for ddef in diff_defs:
-		var did: int = int(ddef["id"])
-		var btn := _menu_button("%s   %s" % [String(ddef["label"]), String(ddef["depth"])], 14, func(): difficulty_selected.emit(did), HORIZONTAL_ALIGNMENT_LEFT)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		diff_list.add_child(btn)
-		difficulty_buttons[did] = btn
+	length_buttons.clear()
+	for rdef in run_defs:
+		var rid: int = int(rdef["id"])
+		var climb_btn := _menu_button(String(rdef["climb"]), 13, func(): difficulty_selected.emit(rid), HORIZONTAL_ALIGNMENT_LEFT)
+		climb_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		climb_col.add_child(climb_btn)
+		difficulty_buttons[rid] = climb_btn
+		var length_btn := _menu_button(String(rdef["length"]), 13, func(): length_selected.emit(rid), HORIZONTAL_ALIGNMENT_LEFT)
+		length_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		length_col.add_child(length_btn)
+		length_buttons[rid] = length_btn
 
 	var left_spacer := Control.new()
 	left_spacer.custom_minimum_size = Vector2(0, 6)
@@ -740,40 +761,15 @@ func set_seed_display(seed_text: String, editable: bool = true) -> void:
 func get_seed_text() -> String:
 	return seed_edit.text if seed_edit != null else ""
 
-func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false, has_custom_seed: bool = false, synced_seed: int = 0) -> void:
+func update_lobby_controls(game_mode: int, difficulty_id: int, role: String, team: int, lives: int = 0, can_edit_rules: bool = true, can_invite_steam: bool = false, is_in_lobby: bool = false, has_custom_seed: bool = false, synced_seed: int = 0, length_id: int = -1) -> void:
 	set_difficulty(difficulty_id)
+	if length_id < 0:
+		length_id = difficulty_id
+	set_length(length_id)
 	_is_in_lobby = is_in_lobby
 	_can_start_lobby = is_in_lobby and can_edit_rules
-
-	var sel_bg := StyleBoxFlat.new()
-	sel_bg.bg_color = Color(0.58, 0.0, 0.0, 1.0)
-	sel_bg.set_content_margin_all(2)
-	sel_bg.content_margin_left = 4
-	sel_bg.content_margin_right = 4
-	var empty_bg := StyleBoxEmpty.new()
-
-	for did in difficulty_buttons.keys():
-		var btn: Button = difficulty_buttons[did]
-		var selected: bool = (int(did) == difficulty_id)
-		btn.disabled = not can_edit_rules
-		if selected:
-			btn.add_theme_stylebox_override("normal", sel_bg)
-			btn.add_theme_stylebox_override("hover", sel_bg)
-			btn.add_theme_stylebox_override("pressed", sel_bg)
-			btn.add_theme_stylebox_override("focus", sel_bg)
-			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
-		else:
-			btn.add_theme_stylebox_override("normal", empty_bg)
-			btn.add_theme_stylebox_override("hover", empty_bg)
-			btn.add_theme_stylebox_override("pressed", empty_bg)
-			btn.add_theme_stylebox_override("focus", empty_bg)
-			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
-			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.45, 0.45, 1.0))
+	_paint_choice_buttons(difficulty_buttons, difficulty_id, can_edit_rules)
+	_paint_choice_buttons(length_buttons, length_id, can_edit_rules)
 
 	if mode_button:
 		match game_mode:
@@ -1155,6 +1151,39 @@ func _difficulty_from_ui() -> int:
 
 func set_difficulty(difficulty: int) -> void:
 	set_meta("difficulty", difficulty)
+
+func set_length(length_id: int) -> void:
+	set_meta("length", length_id)
+
+func _paint_choice_buttons(buttons: Dictionary, selected_id: int, can_edit: bool) -> void:
+	var sel_bg := StyleBoxFlat.new()
+	sel_bg.bg_color = Color(0.58, 0.0, 0.0, 1.0)
+	sel_bg.set_content_margin_all(2)
+	sel_bg.content_margin_left = 4
+	sel_bg.content_margin_right = 4
+	var empty_bg := StyleBoxEmpty.new()
+	for raw_id in buttons.keys():
+		var btn: Button = buttons[raw_id]
+		var selected: bool = int(raw_id) == selected_id
+		btn.disabled = not can_edit
+		if selected:
+			btn.add_theme_stylebox_override("normal", sel_bg)
+			btn.add_theme_stylebox_override("hover", sel_bg)
+			btn.add_theme_stylebox_override("pressed", sel_bg)
+			btn.add_theme_stylebox_override("focus", sel_bg)
+			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
+		else:
+			btn.add_theme_stylebox_override("normal", empty_bg)
+			btn.add_theme_stylebox_override("hover", empty_bg)
+			btn.add_theme_stylebox_override("pressed", empty_bg)
+			btn.add_theme_stylebox_override("focus", empty_bg)
+			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.45, 0.45, 1.0))
 
 func _label(text: String, size: int) -> Label:
 	var label := Label.new()
