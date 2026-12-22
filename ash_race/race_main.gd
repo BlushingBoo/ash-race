@@ -1,6 +1,7 @@
 extends Node
 
 const MOD_DIR := "user://ash_race/"
+const MOD_VERSION := "1.1.1"
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const TEAM_NAMES := ["Ember", "Ash"]
 const MODE_NAMES := ["Free-For-All", "Teams", "Team Rush"]

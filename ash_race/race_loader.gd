@@ -105,18 +105,48 @@ func _on_manifest_downloaded(result: int, response_code: int, _headers: PackedSt
 	var local_hash := _compute_local_hash().to_lower()
 	if remote_hash == local_hash or _skipped_hashes.has(remote_hash):
 		return
+	var local_ver := ""
+	if _main_node != null and is_instance_valid(_main_node):
+		var mv = _main_node.get("MOD_VERSION")
+		if mv != null:
+			local_ver = String(mv).strip_edges()
+	# Never prompt to downgrade or overwrite a local dev build at the same/newer version.
+	if local_ver != "" and remote_ver != "":
+		if _compare_versions(remote_ver, local_ver) <= 0:
+			return
 	if not _is_safe_to_prompt():
 		return
 	_pending_manifest = parsed
+	var local_label := ("%s (%s)" % [local_ver, local_hash]) if local_ver != "" else local_hash
 	_show_prompt(
 		"ASH RACE UPDATE AVAILABLE",
 		"New release %s (%s) is available.\nInstalled build: %s\n\nUpdate now without restarting?" % [
 			remote_ver if remote_ver != "" else "update",
 			remote_hash,
-			local_hash,
+			local_label,
 		],
 		true
 	)
+
+func _parse_version(ver: String) -> Array[int]:
+	var cleaned := ver.strip_edges().to_lower()
+	if cleaned.begins_with("v"):
+		cleaned = cleaned.substr(1)
+	var out: Array[int] = [0, 0, 0]
+	var parts := cleaned.split(".")
+	for i in range(mini(3, parts.size())):
+		out[i] = int(parts[i])
+	return out
+
+func _compare_versions(a: String, b: String) -> int:
+	var va := _parse_version(a)
+	var vb := _parse_version(b)
+	for i in 3:
+		if va[i] < vb[i]:
+			return -1
+		if va[i] > vb[i]:
+			return 1
+	return 0
 
 func _on_update_pressed() -> void:
 	if _updating or _pending_manifest.is_empty():
