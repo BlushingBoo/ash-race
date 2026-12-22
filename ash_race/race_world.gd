@@ -180,7 +180,7 @@ func _get_blocks():
 		if not ResourceLoader.exists(script_path):
 			script_path = "user://ash_race/race_blocks.gd"
 		if ResourceLoader.exists(script_path):
-			_blocks = load(script_path).new()
+			_blocks = ResourceLoader.load(script_path, "", ResourceLoader.CACHE_MODE_IGNORE).new()
 	return _blocks
 
 func build(p_layout: Dictionary) -> void:

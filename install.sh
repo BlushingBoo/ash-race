@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AUTOLOAD_ENTRY='AshRace="*user://ash_race/race_main.gd"'
+AUTOLOAD_ENTRY='AshRace="*user://ash_race/race_loader.gd"'
 MODE="install"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -107,7 +107,14 @@ merge_override_cfg() {
   fi
 
   if grep -qi '^AshRace=' "$cfg"; then
-    echo "override.cfg already loads Ash Race:"
+    local tmp
+    tmp="$(mktemp)"
+    awk -v entry="$AUTOLOAD_ENTRY" '
+      tolower($0) ~ /^ashrace=/ { print entry; next }
+      { print }
+    ' "$cfg" > "$tmp"
+    mv "$tmp" "$cfg"
+    echo "Updated AshRace entry in override.cfg:"
     echo "  $cfg"
     return 0
   fi
@@ -182,7 +189,7 @@ if [[ "$MODE" == "uninstall" ]]; then
   exit 0
 fi
 
-for f in race_main.gd race_gen.gd race_world.gd race_net.gd race_ui.gd race_blocks.gd; do
+for f in race_loader.gd race_main.gd race_gen.gd race_world.gd race_net.gd race_ui.gd race_blocks.gd; do
   if [[ ! -f "$SCRIPT_DIR/ash_race/$f" ]]; then
     echo "Missing $SCRIPT_DIR/ash_race/$f"
     echo "Extract the full archive and run install.sh again."

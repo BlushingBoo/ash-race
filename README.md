@@ -30,7 +30,9 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 - Checkpoint bands are spaced evenly across the chosen shaft depth so the finish dais sits one full checkpoint interval below the final band.
 - **Free-For-All** and **Teams** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
 - Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
-- Other climbers appear as named figures. Each player runs the descent locally, so one person's fall does not move anyone else.
+- **Zero-restart auto-updater**: On main menu startup, `race_loader.gd` checks GitHub Releases (`manifest.json`) and prompts to download, SHA-256-verify, and hot-swap new builds without restarting the game (with a **LATER** option to stay on a specific build).
+- **Build checksum & lobby version check**: Displays the 8-character build hash on the main menu and rejects mismatched clients when joining a lobby.
+- **Other climbers** appear as named figures. Each player runs the descent locally, so one person's fall does not move anyone else.
 - Falling or dying returns you to your last checkpoint and respawns health pickups. The clock keeps running.
 
 ## Install
@@ -65,7 +67,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 The script searches standard Steam and Flatpak paths plus `libraryfolders.vdf`, detects the game's AppID from `appmanifest_*.acf`, locates the existing Proton prefix across all Steam libraries (`compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/`) — or `~/.local/share/godot/app_userdata/Idols of Ash/ash_race/` if a native build is used — and safely updates `override.cfg`.
 
-The scripts (`race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, `race_ui.gd`, and `race_blocks.gd`) are installed to:
+The scripts (`race_loader.gd`, `race_main.gd`, `race_gen.gd`, `race_world.gd`, `race_net.gd`, `race_ui.gd`, and `race_blocks.gd`) are installed to:
 
 ```text
 %APPDATA%\Godot\app_userdata\Idols of Ash\ash_race\

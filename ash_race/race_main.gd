@@ -143,10 +143,10 @@ var log_lines: PackedStringArray = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var gen_script = load(MOD_DIR + "race_gen.gd")
-	world_script = load(MOD_DIR + "race_world.gd")
-	var net_script = load(MOD_DIR + "race_net.gd")
-	var ui_script = load(MOD_DIR + "race_ui.gd")
+	var gen_script = ResourceLoader.load(MOD_DIR + "race_gen.gd", "", ResourceLoader.CACHE_MODE_IGNORE)
+	world_script = ResourceLoader.load(MOD_DIR + "race_world.gd", "", ResourceLoader.CACHE_MODE_IGNORE)
+	var net_script = ResourceLoader.load(MOD_DIR + "race_net.gd", "", ResourceLoader.CACHE_MODE_IGNORE)
+	var ui_script = ResourceLoader.load(MOD_DIR + "race_ui.gd", "", ResourceLoader.CACHE_MODE_IGNORE)
 	if gen_script == null or world_script == null or net_script == null or ui_script == null:
 		_log("Ash Race failed to load. Scripts are missing from user://ash_race/")
 		_show_banner("Ash Race did not load. Reinstall the mod scripts.")
@@ -2488,6 +2488,32 @@ func _watch_race_scene() -> void:
 		_end_race_session()
 		return
 	_begin_local_race(race_seed, race_difficulty, race_mode, race_lives)
+
+func prepare_hot_reload() -> void:
+	if net != null and is_instance_valid(net):
+		if net.has_method("unbind_steam"):
+			net.unbind_steam()
+		else:
+			net.leave()
+	if ui != null and is_instance_valid(ui):
+		ui.hide_all()
+	_restore_menu_nodes()
+	if menu_button != null and is_instance_valid(menu_button):
+		menu_button.queue_free()
+		menu_button = null
+	if challenge_menu_button != null and is_instance_valid(challenge_menu_button):
+		challenge_menu_button.queue_free()
+		challenge_menu_button = null
+	var scene := get_tree().current_scene
+	if scene != null:
+		var menu_ui := scene.find_child("MainMenuUI", true, false)
+		if menu_ui != null:
+			var ver_lbl := menu_ui.find_child("Version", true, false)
+			if ver_lbl is Label and ver_lbl.has_meta("_ash_race_orig_text"):
+				ver_lbl.text = String(ver_lbl.get_meta("_ash_race_orig_text"))
+	if load_banner != null and is_instance_valid(load_banner):
+		load_banner.queue_free()
+		load_banner = null
 
 func _end_race_session() -> void:
 	race_active = false

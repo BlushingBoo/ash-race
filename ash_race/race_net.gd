@@ -94,6 +94,27 @@ func bind_steam(steam_api: Object) -> void:
 		steam.leaderboard_score_uploaded.connect(_on_leaderboard_score_uploaded)
 	_check_cmdline_lobby_invite()
 
+func unbind_steam() -> void:
+	leave()
+	if steam == null:
+		return
+	if steam.has_signal("lobby_created") and steam.lobby_created.is_connected(_on_lobby_created):
+		steam.lobby_created.disconnect(_on_lobby_created)
+	if steam.has_signal("lobby_joined") and steam.lobby_joined.is_connected(_on_lobby_joined):
+		steam.lobby_joined.disconnect(_on_lobby_joined)
+	if steam.has_signal("lobby_match_list") and steam.lobby_match_list.is_connected(_on_lobby_match_list):
+		steam.lobby_match_list.disconnect(_on_lobby_match_list)
+	if steam.has_signal("join_requested") and steam.join_requested.is_connected(_on_join_requested):
+		steam.join_requested.disconnect(_on_join_requested)
+	if steam.has_signal("leaderboard_find_result") and steam.leaderboard_find_result.is_connected(_on_leaderboard_find_result):
+		steam.leaderboard_find_result.disconnect(_on_leaderboard_find_result)
+	if steam.has_signal("leaderboard_scores_downloaded") and steam.leaderboard_scores_downloaded.is_connected(_on_leaderboard_scores_downloaded):
+		steam.leaderboard_scores_downloaded.disconnect(_on_leaderboard_scores_downloaded)
+	if steam.has_signal("leaderboard_score_uploaded") and steam.leaderboard_score_uploaded.is_connected(_on_leaderboard_score_uploaded):
+		steam.leaderboard_score_uploaded.disconnect(_on_leaderboard_score_uploaded)
+	steam = null
+	steam_available = false
+
 func pump() -> void:
 	if steam_available and steam and steam.has_method("run_callbacks"):
 		steam.run_callbacks()

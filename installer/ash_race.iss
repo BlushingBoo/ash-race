@@ -1,6 +1,8 @@
 ; Inno Setup 6 script for Ash Race (unofficial multiplayer descent mod for Idols of Ash 1.41)
 #define MyAppName "Ash Race"
+#ifndef MyAppVersion
 #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Ash Race Mod"
 #define RepoRoot ".."
 
@@ -35,7 +37,7 @@ Source: "{#RepoRoot}\override.cfg"; DestDir: "{app}"; DestName: "override.cfg"; 
 
 [Code]
 const
-  AUTOLOAD_ENTRY = 'AshRace="*user://ash_race/race_main.gd"';
+  AUTOLOAD_ENTRY = 'AshRace="*user://ash_race/race_loader.gd"';
 
 function FindInSteamLibrary(const SteamRoot: string): string;
 var
@@ -146,7 +148,11 @@ begin
 
   LowerContent := Lowercase(Content);
   if Pos('ashrace=', LowerContent) > 0 then
+  begin
+    StringChangeEx(Content, 'AshRace="*user://ash_race/race_main.gd"', AUTOLOAD_ENTRY, True);
+    SaveStringToFile(CfgPath, AnsiString(Content), False);
     Exit;
+  end;
 
   Idx := Pos('[autoload]', LowerContent);
   if Idx > 0 then
