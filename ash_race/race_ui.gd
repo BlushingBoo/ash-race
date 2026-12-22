@@ -508,7 +508,7 @@ func _ready() -> void:
 	climb_col.add_theme_constant_override("separation", 1)
 	climb_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pick_row.add_child(climb_col)
-	climb_col.add_child(_menu_label("CLIMB", 12, Color(0.78, 0.74, 0.68, 1.0)))
+	climb_col.add_child(_menu_label("DIFFICULTY", 12, Color(0.78, 0.74, 0.68, 1.0)))
 
 	var length_col := VBoxContainer.new()
 	length_col.add_theme_constant_override("separation", 1)
