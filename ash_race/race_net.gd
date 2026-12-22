@@ -46,6 +46,7 @@ var team_checkpoints: Dictionary = {} # team -> {"index": int, "stand": Vector3,
 var team_deaths: Dictionary = {0: 0, 1: 0} # team -> shared deaths used in Team Rush
 var team_conceded: Dictionary = {} # team -> {"checkpoint_depth": float, "time": float}
 var team_finished: Dictionary = {} # team -> {"id": int, "name": String, "time": float, "place": int}
+var mod_checksum: String = ""
 var status: String = "Offline"
 
 func is_team_mode() -> bool:
@@ -473,6 +474,13 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 	_update_steam_rich_presence(true)
 	if steam.getLobbyOwner(lobby_id) == steam.getSteamID():
 		return
+	var host_hash := String(steam.getLobbyData(lobby_id, "mod_hash"))
+	if mod_checksum != "" and host_hash != "" and host_hash != mod_checksum:
+		var mismatch_msg := "Version mismatch: host is on build %s, you are on build %s." % [host_hash, mod_checksum]
+		leave()
+		status = "Version mismatch"
+		net_error.emit(mismatch_msg)
+		return
 	is_host = false
 	var peer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.create_client(steam.getLobbyOwner(lobby_id), 0)
@@ -516,7 +524,7 @@ func _on_connected_to_server() -> void:
 	connected = true
 	status = "Connected"
 	_register_self()
-	rpc_hello.rpc_id(1, _local_name(), local_role, local_team)
+	rpc_hello.rpc_id(1, _local_name(), local_role, local_team, mod_checksum)
 	lobby_updated.emit()
 
 func _on_connection_failed() -> void:
@@ -710,10 +718,21 @@ func _emit_new_conceders(rows: Dictionary) -> void:
 			)
 
 @rpc("any_peer", "reliable")
-func rpc_hello(player_name: String, role: String, team: int) -> void:
+func rpc_hello(player_name: String, role: String, team: int, client_hash: String = "") -> void:
 	if not is_host:
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
+	if mod_checksum != "" and client_hash != mod_checksum:
+		var shown_client := client_hash if client_hash != "" else "unknown"
+		var msg := "Version mismatch: host is on build %s, you are on build %s." % [mod_checksum, shown_client]
+		rpc_reject.rpc_id(peer_id, msg)
+		var rejected_id := peer_id
+		get_tree().create_timer(0.15).timeout.connect(func():
+			if is_host and multiplayer.multiplayer_peer != null:
+				multiplayer.multiplayer_peer.disconnect_peer(rejected_id)
+		)
+		net_error.emit("Rejected peer %d: %s" % [peer_id, msg])
+		return
 	var clean_name := player_name.substr(0, 24)
 	var clean_role := "spectator" if role == "spectator" else "climber"
 	var clean_team := 1 if team == 1 else 0
@@ -721,6 +740,13 @@ func rpc_hello(player_name: String, role: String, team: int) -> void:
 	player_meta[peer_id] = {"name": clean_name, "role": clean_role, "team": clean_team}
 	rpc_roster.rpc(players, player_meta, seed_value, difficulty, game_mode, lives_limit, length_id)
 	lobby_updated.emit()
+
+@rpc("authority", "reliable")
+func rpc_reject(reason: String) -> void:
+	connected = false
+	leave()
+	status = "Version mismatch"
+	net_error.emit(reason)
 
 @rpc("any_peer", "reliable")
 func rpc_set_profile(role: String, team: int) -> void:
@@ -820,6 +846,8 @@ func _write_lobby_rules() -> void:
 	steam.setLobbyData(lobby_id, "length", str(length_id))
 	steam.setLobbyData(lobby_id, "team_mode", str(game_mode))
 	steam.setLobbyData(lobby_id, "lives", str(lives_limit))
+	if mod_checksum != "":
+		steam.setLobbyData(lobby_id, "mod_hash", mod_checksum)
 
 func _store_remote_state(peer_id: int, position: Vector3, yaw: float, depth: float, finished: bool, finish_time: float, is_spectating: bool, is_forfeited: bool, checkpoint_depth: float, is_conceded: bool, concede_time: float, rope_active: bool = false, claw_pos: Vector3 = Vector3.ZERO, claw_rot: Vector3 = Vector3.ZERO, rope_points: PackedVector3Array = PackedVector3Array()) -> void:
 	var meta := get_peer_meta(peer_id)

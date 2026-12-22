@@ -174,6 +174,7 @@ func _ready() -> void:
 	net.leaderboard_loaded.connect(_on_leaderboard_loaded)
 	net.leaderboard_submitted.connect(_on_leaderboard_submitted)
 	mod_checksum = _compute_mod_checksum()
+	net.mod_checksum = mod_checksum
 	mod_ready = true
 	_log("Ash Race loaded for Idols of Ash %s (build %s)" % [ProjectSettings.get_setting("application/config/version"), mod_checksum])
 	call_deferred("_bind_steam_when_ready")
@@ -422,6 +423,18 @@ func _ensure_menu_button() -> void:
 	menu_button.visible = not ui.menu_open()
 	if challenge_menu_button and is_instance_valid(challenge_menu_button):
 		challenge_menu_button.visible = not ui.menu_open()
+
+	# Append the Ash Race build checksum to the main menu's bottom-right Version label.
+	var ver_lbl := menu_ui.find_child("Version", true, false)
+	if ver_lbl is Label and mod_checksum != "":
+		if not ver_lbl.has_meta("_ash_race_orig_text"):
+			ver_lbl.set_meta("_ash_race_orig_text", ver_lbl.text)
+		var orig_ver := String(ver_lbl.get_meta("_ash_race_orig_text"))
+		var desired_ver := "%s  •  Ash Race %s" % [orig_ver, mod_checksum]
+		if ver_lbl.text != desired_ver:
+			ver_lbl.text = desired_ver
+			ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			ver_lbl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
