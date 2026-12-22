@@ -2269,7 +2269,7 @@ func _on_local_finish() -> void:
 		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
-	if race_mode == 0:
+	if not _is_team_rush():
 		var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
 		if not finished_ch.is_empty():
 			var score_ms := maxi(1, int(round(local_finish_time * 1000.0)))
