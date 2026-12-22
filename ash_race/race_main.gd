@@ -221,9 +221,49 @@ func _input(event: InputEvent) -> void:
 	if not mod_ready:
 		return
 	if not race_active:
-		if ui.menu_open() and event.is_action_pressed("ioa_escape"):
-			_close_submenu()
-			get_viewport().set_input_as_handled()
+		if ui.menu_open():
+			var cancel_pressed := event.is_action_pressed("ioa_escape") or event.is_action_pressed("ui_cancel")
+			if not cancel_pressed and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+				cancel_pressed = true
+			if cancel_pressed:
+				var owner := get_viewport().gui_get_focus_owner()
+				if owner is LineEdit:
+					owner.release_focus()
+					ui.ensure_menu_focus()
+				else:
+					_close_submenu()
+				get_viewport().set_input_as_handled()
+				return
+			if ui.challenge_menu_open() and event is InputEventJoypadButton and event.pressed:
+				var tabs := ["daily", "weekly", "monthly"]
+				var idx := tabs.find(_challenge_tab)
+				if idx < 0:
+					idx = 0
+				if event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+					_on_challenge_tab_selected(tabs[(idx + tabs.size() - 1) % tabs.size()])
+					ui.focus_challenge_default()
+					get_viewport().set_input_as_handled()
+					return
+				elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+					_on_challenge_tab_selected(tabs[(idx + 1) % tabs.size()])
+					ui.focus_challenge_default()
+					get_viewport().set_input_as_handled()
+					return
+			if get_viewport().gui_get_focus_owner() == null and (
+				event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+				or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
+				or event.is_action_pressed("ui_accept")
+			):
+				ui.ensure_menu_focus()
+				get_viewport().set_input_as_handled()
+				return
+		return
+	if showing_results and get_viewport().gui_get_focus_owner() == null and (
+		event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+		or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
+	):
+		ui.focus_results_default()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_B or event.physical_keycode == KEY_B):
 		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
@@ -355,6 +395,8 @@ func _ensure_menu_button() -> void:
 		if ref_btn2 is Button:
 			challenge_menu_button.theme = ref_btn2.theme
 		challenge_menu_button.add_theme_font_size_override("font_size", 12)
+		challenge_menu_button.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
+		challenge_menu_button.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
 		challenge_menu_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		challenge_menu_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		challenge_menu_button.offset_left = -196
@@ -363,6 +405,15 @@ func _ensure_menu_button() -> void:
 		challenge_menu_button.offset_bottom = 34
 		challenge_menu_button.pressed.connect(_open_challenge_menu)
 		menu_ui.add_child(challenge_menu_button)
+
+	# Wire controller navigation between MainList and the top-right Climb Leaderboards button.
+	if list != null and challenge_menu_button != null and is_instance_valid(challenge_menu_button):
+		for child in list.get_children():
+			if child is Control and child.focus_mode != Control.FOCUS_NONE:
+				child.focus_neighbor_right = child.get_path_to(challenge_menu_button)
+		if menu_button != null and is_instance_valid(menu_button):
+			challenge_menu_button.focus_neighbor_left = challenge_menu_button.get_path_to(menu_button)
+			challenge_menu_button.focus_neighbor_bottom = challenge_menu_button.get_path_to(menu_button)
 
 	if _reopen_lobby_on_menu and not ui.menu_open():
 		_reopen_lobby_on_menu = false
@@ -404,6 +455,7 @@ func _open_lobby_menu(host: Node = null) -> void:
 		ui.set_seed_display(str(net.seed_value), false)
 	ui.show_menu("Ash Race", "Opening the lobby.")
 	_refresh_lobby_ui()
+	ui.call_deferred("focus_lobby_default")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _show_submenu(host: Node) -> void:
@@ -2677,9 +2729,6 @@ func _apply_challenge_preset(kind: String) -> void:
 	var spec := _get_challenge_spec(kind)
 	race_difficulty = int(spec["difficulty"])
 	race_length = int(spec["length"])
-	race_mode = 0
-	race_team_mode = false
-	race_lives = 0
 	race_seed = int(spec["seed"])
 	has_custom_seed = true
 	custom_seed_value = race_seed
@@ -2687,7 +2736,7 @@ func _apply_challenge_preset(kind: String) -> void:
 	ui.set_length(race_length)
 	ui.set_seed_display(str(race_seed), true)
 	if net.connected:
-		net.set_lobby_rules(race_seed, race_difficulty, race_mode, race_lives, race_length)
+		net.set_lobby_rules(race_seed, race_difficulty, net.game_mode, net.lives_limit, race_length)
 	_refresh_lobby_ui()
 
 func _open_challenge_menu(host: Node = null) -> void:

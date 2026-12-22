@@ -104,9 +104,11 @@ var direct_join_button: Button
 var invite_button: Button
 var leave_lobby_button: Button
 var nav_hint_label: Label
+var back_nav_button: Button
 var start_nav_button: Button
 var results_title: Label
 var results: Label
+var results_spectate_button: Button
 var results_return_lobby_button: Button
 var results_close_button: Button
 
@@ -751,13 +753,13 @@ func _ready() -> void:
 	# BOTTOM NAV BAR: BACK (left) and START / START RACE (right), matching native Sandbox menu
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
-	var back_btn := _menu_button("BACK", 16, func(): back_requested.emit(), HORIZONTAL_ALIGNMENT_LEFT)
+	back_nav_button = _menu_button("BACK", 16, func(): back_requested.emit(), HORIZONTAL_ALIGNMENT_LEFT)
 	nav_hint_label = _menu_label("SOLO PRACTICE", 10, Color(0.54, 0.52, 0.50, 1.0))
 	nav_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nav_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nav_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	start_nav_button = _menu_button("START", 16, func(): _on_start_nav_pressed(), HORIZONTAL_ALIGNMENT_RIGHT)
-	nav.add_child(back_btn)
+	nav.add_child(back_nav_button)
 	nav.add_child(nav_hint_label)
 	nav.add_child(start_nav_button)
 	lobby_root.add_child(nav)
@@ -797,7 +799,8 @@ func _ready() -> void:
 	var results_nav := HBoxContainer.new()
 	results_nav.add_theme_constant_override("separation", 14)
 	results_nav.alignment = BoxContainer.ALIGNMENT_CENTER
-	results_nav.add_child(_menu_button("SPECTATE", 13, func(): spectate_requested.emit()))
+	results_spectate_button = _menu_button("SPECTATE", 13, func(): spectate_requested.emit())
+	results_nav.add_child(results_spectate_button)
 	results_return_lobby_button = _menu_button("LOBBY", 13, func(): return_to_lobby.emit())
 	results_return_lobby_button.visible = false
 	results_nav.add_child(results_return_lobby_button)
@@ -893,12 +896,26 @@ func _ready() -> void:
 	var ch_nav := HBoxContainer.new()
 	ch_nav.add_theme_constant_override("separation", 12)
 	ch_outer.add_child(ch_nav)
-	ch_nav.add_child(_menu_button("BACK", 16, func(): challenge_closed.emit(), HORIZONTAL_ALIGNMENT_LEFT))
+	var ch_back_btn := _menu_button("BACK", 16, func(): challenge_closed.emit(), HORIZONTAL_ALIGNMENT_LEFT)
+	ch_nav.add_child(ch_back_btn)
 	var ch_nav_spacer := Control.new()
 	ch_nav_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ch_nav.add_child(ch_nav_spacer)
 	challenge_start_button = _menu_button("QUICK START", 16, func(): challenge_quick_start.emit(_active_challenge_tab), HORIZONTAL_ALIGNMENT_RIGHT)
 	ch_nav.add_child(challenge_start_button)
+	# Explicit vertical focus links across the non-focusable leaderboard table so controller D-pad/stick flows cleanly.
+	var first_scope_btn: Button = challenge_scope_buttons.get("global", null)
+	for tbtn in challenge_tab_buttons.values():
+		if tbtn is Button and first_scope_btn != null:
+			tbtn.focus_neighbor_bottom = tbtn.get_path_to(first_scope_btn)
+	for sbtn in challenge_scope_buttons.values():
+		if sbtn is Button:
+			sbtn.focus_neighbor_bottom = sbtn.get_path_to(challenge_start_button)
+	ch_back_btn.focus_neighbor_right = ch_back_btn.get_path_to(challenge_start_button)
+	challenge_start_button.focus_neighbor_left = challenge_start_button.get_path_to(ch_back_btn)
+	if first_scope_btn != null:
+		ch_back_btn.focus_neighbor_top = ch_back_btn.get_path_to(first_scope_btn)
+		challenge_start_button.focus_neighbor_top = challenge_start_button.get_path_to(first_scope_btn)
 
 func _on_start_nav_pressed() -> void:
 	if _is_in_lobby:
@@ -1123,6 +1140,7 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 		results_close_button.text = "LEAVE LOBBY" if in_lobby else "BACK TO MENU"
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	call_deferred("focus_results_default")
 
 func set_spectator_hint(show: bool, text: String = "") -> void:
 	spectator_hint.visible = show
@@ -1328,6 +1346,49 @@ func show_challenge_menu() -> void:
 	if challenge_panel:
 		challenge_panel.visible = true
 	hud_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	call_deferred("focus_challenge_default")
+
+func focus_lobby_default() -> void:
+	if not menu_panel.visible or not lobby_box.visible:
+		return
+	var cur_diff := _difficulty_from_ui()
+	var diff_btn: Button = difficulty_buttons.get(cur_diff, null)
+	if diff_btn != null and diff_btn.visible and not diff_btn.disabled:
+		diff_btn.grab_focus()
+		return
+	if role_button != null and role_button.visible and not role_button.disabled:
+		role_button.grab_focus()
+		return
+	if back_nav_button != null and back_nav_button.visible:
+		back_nav_button.grab_focus()
+
+func focus_challenge_default() -> void:
+	if not challenge_menu_open():
+		return
+	var tab_btn: Button = challenge_tab_buttons.get(_active_challenge_tab, null)
+	if tab_btn != null and tab_btn.visible and not tab_btn.disabled:
+		tab_btn.grab_focus()
+		return
+	if challenge_start_button != null and challenge_start_button.visible:
+		challenge_start_button.grab_focus()
+
+func focus_results_default() -> void:
+	if not menu_panel.visible or not results_box.visible:
+		return
+	if results_return_lobby_button != null and results_return_lobby_button.visible:
+		results_return_lobby_button.grab_focus()
+	elif results_close_button != null and results_close_button.visible:
+		results_close_button.grab_focus()
+	elif results_spectate_button != null and results_spectate_button.visible:
+		results_spectate_button.grab_focus()
+
+func ensure_menu_focus() -> void:
+	if challenge_menu_open():
+		focus_challenge_default()
+	elif menu_panel.visible and results_box.visible:
+		focus_results_default()
+	elif menu_panel.visible and lobby_box.visible:
+		focus_lobby_default()
 
 func update_challenge_menu(kind: String, scope: String, meta_text: String, status_text: String, entries: Array) -> void:
 	_active_challenge_tab = kind
@@ -1398,7 +1459,17 @@ func _paint_str_choice_buttons(buttons: Dictionary, selected_key: String, can_ed
 	sel_bg.set_content_margin_all(2)
 	sel_bg.content_margin_left = 4
 	sel_bg.content_margin_right = 4
+	var sel_focus_bg := sel_bg.duplicate()
+	sel_focus_bg.border_color = Color(1.0, 0.92, 0.65, 1.0)
+	sel_focus_bg.set_border_width_all(1)
 	var empty_bg := StyleBoxEmpty.new()
+	var focus_bg := StyleBoxFlat.new()
+	focus_bg.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	focus_bg.border_color = Color(0.95, 0.25, 0.20, 0.95)
+	focus_bg.set_border_width_all(1)
+	focus_bg.set_content_margin_all(1)
+	focus_bg.content_margin_left = 3
+	focus_bg.content_margin_right = 3
 	for raw_key in buttons.keys():
 		var btn: Button = buttons[raw_key]
 		var selected: bool = (selected_key != "" and String(raw_key) == selected_key)
@@ -1407,16 +1478,16 @@ func _paint_str_choice_buttons(buttons: Dictionary, selected_key: String, can_ed
 			btn.add_theme_stylebox_override("normal", sel_bg)
 			btn.add_theme_stylebox_override("hover", sel_bg)
 			btn.add_theme_stylebox_override("pressed", sel_bg)
-			btn.add_theme_stylebox_override("focus", sel_bg)
+			btn.add_theme_stylebox_override("focus", sel_focus_bg)
 			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
 			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(1.0, 0.95, 0.80, 1.0))
 			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
 		else:
 			btn.add_theme_stylebox_override("normal", empty_bg)
 			btn.add_theme_stylebox_override("hover", empty_bg)
 			btn.add_theme_stylebox_override("pressed", empty_bg)
-			btn.add_theme_stylebox_override("focus", empty_bg)
+			btn.add_theme_stylebox_override("focus", focus_bg)
 			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
 			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
@@ -1443,7 +1514,17 @@ func _paint_choice_buttons(buttons: Dictionary, selected_id: int, can_edit: bool
 	sel_bg.set_content_margin_all(2)
 	sel_bg.content_margin_left = 4
 	sel_bg.content_margin_right = 4
+	var sel_focus_bg := sel_bg.duplicate()
+	sel_focus_bg.border_color = Color(1.0, 0.92, 0.65, 1.0)
+	sel_focus_bg.set_border_width_all(1)
 	var empty_bg := StyleBoxEmpty.new()
+	var focus_bg := StyleBoxFlat.new()
+	focus_bg.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	focus_bg.border_color = Color(0.95, 0.25, 0.20, 0.95)
+	focus_bg.set_border_width_all(1)
+	focus_bg.set_content_margin_all(1)
+	focus_bg.content_margin_left = 3
+	focus_bg.content_margin_right = 3
 	for raw_id in buttons.keys():
 		var btn: Button = buttons[raw_id]
 		var selected: bool = int(raw_id) == selected_id
@@ -1452,16 +1533,16 @@ func _paint_choice_buttons(buttons: Dictionary, selected_id: int, can_edit: bool
 			btn.add_theme_stylebox_override("normal", sel_bg)
 			btn.add_theme_stylebox_override("hover", sel_bg)
 			btn.add_theme_stylebox_override("pressed", sel_bg)
-			btn.add_theme_stylebox_override("focus", sel_bg)
+			btn.add_theme_stylebox_override("focus", sel_focus_bg)
 			btn.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
 			btn.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0, 1.0))
-			btn.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0, 1.0))
+			btn.add_theme_color_override("font_focus_color", Color(1.0, 0.95, 0.80, 1.0))
 			btn.add_theme_color_override("font_disabled_color", Color(0.0, 0.0, 0.0, 1.0))
 		else:
 			btn.add_theme_stylebox_override("normal", empty_bg)
 			btn.add_theme_stylebox_override("hover", empty_bg)
 			btn.add_theme_stylebox_override("pressed", empty_bg)
-			btn.add_theme_stylebox_override("focus", empty_bg)
+			btn.add_theme_stylebox_override("focus", focus_bg)
 			btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 			btn.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
 			btn.add_theme_color_override("font_focus_color", Color(0.95, 0.0, 0.0, 1.0))
@@ -1506,10 +1587,18 @@ func _menu_button(text: String, size: int, callback: Callable, align: Horizontal
 	empty_sb.content_margin_right = 3
 	empty_sb.content_margin_top = 1
 	empty_sb.content_margin_bottom = 1
+	var focus_sb := StyleBoxFlat.new()
+	focus_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	focus_sb.border_color = Color(0.95, 0.25, 0.20, 0.95)
+	focus_sb.set_border_width_all(1)
+	focus_sb.content_margin_left = 2
+	focus_sb.content_margin_right = 2
+	focus_sb.content_margin_top = 0
+	focus_sb.content_margin_bottom = 0
 	button.add_theme_stylebox_override("normal", empty_sb)
 	button.add_theme_stylebox_override("hover", empty_sb)
 	button.add_theme_stylebox_override("pressed", empty_sb)
-	button.add_theme_stylebox_override("focus", empty_sb)
+	button.add_theme_stylebox_override("focus", focus_sb)
 	button.add_theme_stylebox_override("disabled", empty_sb)
 	button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 	button.add_theme_color_override("font_hover_color", Color(0.95, 0.0, 0.0, 1.0))
