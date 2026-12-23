@@ -124,6 +124,12 @@ var _last_heal_toast_msec := 0
 var _pending_pb_upload: Dictionary = {}
 var _surrender_button: Button = null
 var _return_lobby_button: Button = null
+var _cached_pause_ui: Node = null
+var _cached_hud_ref: Node = null
+var _cached_healed_lbl: CanvasItem = null
+var _cached_saved_lbl: CanvasItem = null
+var _cached_upper_right: CanvasItem = null
+var _cached_sandbox_box: CanvasItem = null
 var _reopen_lobby_on_menu := false
 var mod_checksum := ""
 var _challenge_tab := "daily"
@@ -348,7 +354,7 @@ func _process(delta: float) -> void:
 
 func _ensure_menu_button() -> void:
 	var scene := get_tree().current_scene
-	if scene == null:
+	if scene == null or scene.name == "AshRaceWorld":
 		return
 	var menu_ui := scene.find_child("MainMenuUI", true, false)
 	if menu_ui == null:
@@ -812,6 +818,12 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	_clear_ghosts()
 	_reset_player_colors(seed_value)
 	_clear_spectate_camera()
+	_cached_pause_ui = null
+	_cached_hud_ref = null
+	_cached_healed_lbl = null
+	_cached_saved_lbl = null
+	_cached_upper_right = null
+	_cached_sandbox_box = null
 	_apply_balance(difficulty)
 	var layout: Dictionary = gen.generate(seed_value, difficulty, race_length)
 	var world: Node3D = world_script.new()
@@ -948,30 +960,37 @@ func _intercept_heal_toast(climber: Node) -> void:
 	var hud_node: Node = climber.get("hud") if climber.get("hud") != null else climber.get_node_or_null("Hud")
 	if hud_node == null or not is_instance_valid(hud_node):
 		return
-	var healed_lbl := hud_node.get_node_or_null("HealedMessage")
-	if healed_lbl == null:
-		healed_lbl = hud_node.find_child("HealedMessage", true, false)
-	if healed_lbl is CanvasItem:
-		var is_showing: bool = healed_lbl.visible and healed_lbl.modulate.a > 0.02
+	if hud_node != _cached_hud_ref:
+		_cached_hud_ref = hud_node
+		var found_healed: Node = hud_node.get_node_or_null("HealedMessage")
+		if found_healed == null:
+			found_healed = hud_node.find_child("HealedMessage", true, false)
+		_cached_healed_lbl = found_healed as CanvasItem
+		_cached_saved_lbl = hud_node.get_node_or_null("GameSavedMessage") as CanvasItem
+		_cached_upper_right = hud_node.get_node_or_null("UpperRightInfoSection") as CanvasItem
+		var found_sb: Node = hud_node.get_node_or_null("VBoxContainer")
+		if found_sb is CanvasItem and found_sb.get_node_or_null("SandboxSettings") != null:
+			_cached_sandbox_box = found_sb
+		else:
+			_cached_sandbox_box = null
+	if _cached_healed_lbl != null and is_instance_valid(_cached_healed_lbl):
+		var is_showing: bool = _cached_healed_lbl.visible and _cached_healed_lbl.modulate.a > 0.02
 		if is_showing:
-			healed_lbl.visible = false
-			healed_lbl.modulate.a = 0.0
+			_cached_healed_lbl.visible = false
+			_cached_healed_lbl.modulate.a = 0.0
 			if not _last_heal_msg_seen:
 				_show_ember_heal_toast()
 				_last_heal_msg_seen = true
 		else:
 			_last_heal_msg_seen = false
-	var saved_lbl := hud_node.get_node_or_null("GameSavedMessage")
-	if saved_lbl is CanvasItem and saved_lbl.visible:
-		saved_lbl.visible = false
-		saved_lbl.modulate.a = 0.0
+	if _cached_saved_lbl != null and is_instance_valid(_cached_saved_lbl) and _cached_saved_lbl.visible:
+		_cached_saved_lbl.visible = false
+		_cached_saved_lbl.modulate.a = 0.0
 	# Hide native campaign/sandbox corner labels so Ash Race's top-right and bottom-left HUD never overlap them.
-	var upper_right := hud_node.get_node_or_null("UpperRightInfoSection")
-	if upper_right is CanvasItem and upper_right.visible:
-		upper_right.visible = false
-	var sandbox_box := hud_node.get_node_or_null("VBoxContainer")
-	if sandbox_box is CanvasItem and sandbox_box.get_node_or_null("SandboxSettings") != null and sandbox_box.visible:
-		sandbox_box.visible = false
+	if _cached_upper_right != null and is_instance_valid(_cached_upper_right) and _cached_upper_right.visible:
+		_cached_upper_right.visible = false
+	if _cached_sandbox_box != null and is_instance_valid(_cached_sandbox_box) and _cached_sandbox_box.visible:
+		_cached_sandbox_box.visible = false
 
 func _compute_live_rankings() -> Dictionary:
 	var my_id := 1 if (practice_run or not net.connected) else multiplayer.get_unique_id()
@@ -1996,7 +2015,7 @@ func _finish_enter_spectate() -> void:
 	if not spectating:
 		return
 	get_tree().paused = false
-	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	var pause_ui: Node = _get_pause_menu_ui(true)
 	if pause_ui and is_instance_valid(pause_ui) and pause_ui.visible:
 		if pause_ui.has_method("on_click_resume"):
 			pause_ui.on_click_resume()
@@ -2093,8 +2112,40 @@ func _find_camera3d(root_node: Node) -> Camera3D:
 			return found
 	return null
 
+func _get_pause_menu_ui(allow_scan: bool = false) -> Node:
+	if _cached_pause_ui != null and is_instance_valid(_cached_pause_ui) and _cached_pause_ui.is_inside_tree():
+		return _cached_pause_ui
+	_cached_pause_ui = null
+	if Game and Game.climber != null and is_instance_valid(Game.climber):
+		var hud_node: Node = Game.climber.get_node_or_null("Hud")
+		if hud_node != null:
+			var p1: Node = hud_node.get_node_or_null("PauseMenuUi")
+			if p1 != null:
+				_cached_pause_ui = p1
+				return p1
+		var p2: Node = Game.climber.get_node_or_null("PauseMenuUi")
+		if p2 != null:
+			_cached_pause_ui = p2
+			return p2
+	var cur: Node = get_tree().current_scene
+	if cur != null:
+		var p3: Node = cur.get_node_or_null("PauseMenuUi")
+		if p3 != null:
+			_cached_pause_ui = p3
+			return p3
+	var p4: Node = get_tree().root.get_node_or_null("PauseMenuUi")
+	if p4 != null:
+		_cached_pause_ui = p4
+		return p4
+	if allow_scan:
+		var found: Node = get_tree().root.find_child("PauseMenuUi", true, false)
+		if found != null:
+			_cached_pause_ui = found
+		return found
+	return null
+
 func _open_spectator_pause_menu() -> void:
-	var existing := get_tree().root.find_child("PauseMenuUi", true, false)
+	var existing: Node = _get_pause_menu_ui(true)
 	if existing and is_instance_valid(existing):
 		existing.visible = true
 	else:
@@ -2109,6 +2160,7 @@ func _open_spectator_pause_menu() -> void:
 				parent = hud_node
 		if parent:
 			parent.add_child(pm)
+		_cached_pause_ui = pm
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_ensure_pause_surrender_button()
@@ -2120,7 +2172,7 @@ func _clear_spectate_camera() -> void:
 	ui.set_spectator_hint(false)
 
 func _is_pause_menu_open() -> bool:
-	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	var pause_ui: Node = _get_pause_menu_ui(false)
 	return pause_ui != null and is_instance_valid(pause_ui) and pause_ui.visible
 
 func _update_spectator_camera(delta: float) -> void:
@@ -2165,8 +2217,8 @@ func _update_spectator_camera(delta: float) -> void:
 		spectate_camera.global_position += move.normalized() * speed * delta
 
 func _ensure_pause_surrender_button() -> void:
-	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
-	if pause_ui == null or not is_instance_valid(pause_ui):
+	var pause_ui: Node = _get_pause_menu_ui(get_tree().paused)
+	if pause_ui == null or not is_instance_valid(pause_ui) or not pause_ui.visible:
 		return
 	var can_surrender := race_active and local_role == "climber" and not spectating and not local_finished and not local_forfeited and not local_conceded
 	var can_return_lobby := race_active and not practice_run and bool(net.connected)
@@ -2216,7 +2268,7 @@ func _ensure_pause_surrender_button() -> void:
 	_surrender_button = btn
 
 func _on_pause_return_to_lobby() -> void:
-	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	var pause_ui: Node = _get_pause_menu_ui(true)
 	if pause_ui and is_instance_valid(pause_ui):
 		if pause_ui.has_method("on_click_resume"):
 			pause_ui.on_click_resume()
@@ -2238,7 +2290,7 @@ func _surrender_race() -> void:
 	net.report_forfeit(local_forfeit_depth)
 
 	# Close pause menu cleanly before entering free-cam spectate.
-	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	var pause_ui: Node = _get_pause_menu_ui(true)
 	if pause_ui and is_instance_valid(pause_ui):
 		if pause_ui.has_method("on_click_resume"):
 			pause_ui.on_click_resume()
@@ -2688,6 +2740,12 @@ func _end_race_session() -> void:
 	_has_spectate_origin = false
 	_spectate_origin_pos = Vector3.ZERO
 	_spectate_origin_yaw = 0.0
+	_cached_pause_ui = null
+	_cached_hud_ref = null
+	_cached_healed_lbl = null
+	_cached_saved_lbl = null
+	_cached_upper_right = null
+	_cached_sandbox_box = null
 	practice_run = false
 	menu_button = null
 	challenge_menu_button = null

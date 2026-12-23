@@ -863,34 +863,11 @@ func _make_basalt_cluster() -> ArrayMesh:
 	return _commit_mesh(st)
 
 func _make_iron_truss() -> ArrayMesh:
+	# Solid low-profile dark-iron girder block (half the vertical height of the old open lattice,
+	# top walkable surface at y = +1.625 matching the old +1.66 deck top for seamless _truss_between junctions).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half_l := 10.0
-	var hw := 1.45
-	var hh := 1.35
-	for sy in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_add_box(st, Vector3(0.0, float(sy) * hh, float(sz) * hw), Vector3(half_l * 2.0, 0.36, 0.36))
-	var bays := 5
-	var step := (half_l * 2.0) / float(bays)
-	for i in range(bays + 1):
-		var raw_x := -half_l + float(i) * step
-		var x := clampf(raw_x, -half_l + 0.22, half_l - 0.22)
-		# Vertical posts butt cleanly inside top/bottom rails (no coplanar caps)
-		_add_box(st, Vector3(x, 0.0, -hw), Vector3(0.32, (hh - 0.16) * 2.0, 0.32))
-		_add_box(st, Vector3(x, 0.0, hw), Vector3(0.32, (hh - 0.16) * 2.0, 0.32))
-		# Cross-ties terminate cleanly inside the rails (zero coplanar end faces with rails, posts, or braces)
-		_add_box(st, Vector3(x, hh + 0.02, 0.0), Vector3(0.56, 0.24, hw * 1.94))
-		_add_box(st, Vector3(x, -hh - 0.02, 0.0), Vector3(0.38, 0.24, hw * 1.94))
-		if i < bays:
-			var nx := clampf(raw_x + step, -half_l + 0.22, half_l - 0.22)
-			# Deck plate sits cleanly proud ON TOP of the cross-ties (zero overlap with rails/ties)
-			_add_box(st, Vector3((x + nx) * 0.5, hh + 0.23, 0.0), Vector3((nx - x) * 0.90, 0.16, hw * 1.50))
-			for sz in [-1.0, 1.0]:
-				var z: float = float(sz) * hw
-				# Offset X-braces cleanly inside post thickness & separated from each other (zero Z-fighting!)
-				_add_beam(st, Vector3(x, -hh + 0.18, z + 0.06), Vector3(nx, hh - 0.18, z + 0.06), 0.10, 0.22)
-				_add_beam(st, Vector3(x, hh - 0.18, z - 0.06), Vector3(nx, -hh + 0.18, z - 0.06), 0.10, 0.20)
+	_add_box(st, Vector3(0.0, 0.85, 0.0), Vector3(20.0, 1.55, 3.0))
 	return _commit_mesh(st)
 
 func _make_iron_cage_ring() -> ArrayMesh:

@@ -15,6 +15,10 @@ const RESPAWN_CENTIPEDE_GRACE_SECONDS := 10.0
 const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 36.0
 const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 14.0
 const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 7.5
+const CENTIPEDE_WAKE_DIST := 1050.0
+const CENTIPEDE_SLEEP_DIST := 1250.0
+const MESH_BATCH_CHUNK_Y := 350.0
+const CLUTTER_VISIBILITY_END := 550.0
 
 class _CentipedeGraceRetreatState extends centipede_state_follow_path:
 	var world_ref: WeakRef
@@ -132,7 +136,12 @@ var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _centipede_grace: Dictionary = {}
+var _centipede_sleeping: Dictionary = {}
 var _packed_cache: Dictionary = {}
+var _batch_templates: Dictionary = {}
+var _batch_buckets: Dictionary = {}
+var _batched_piece_count: int = 0
+var _batched_chunk_count: int = 0
 var _sealed_meshes: Dictionary = {}
 var _sealed_shapes: Dictionary = {}
 var _mirrored_meshes: Dictionary = {}
@@ -207,6 +216,10 @@ func build(p_layout: Dictionary) -> void:
 	_centipedes.clear()
 	_centipede_monitors.clear()
 	_centipede_grace.clear()
+	_centipede_sleeping.clear()
+	_batch_buckets.clear()
+	_batched_piece_count = 0
+	_batched_chunk_count = 0
 	checkpoint_reached_index = -1
 	deepest_checkpoint_depth = 0.0
 
@@ -234,6 +247,7 @@ func build(p_layout: Dictionary) -> void:
 		blocks_init.configure_biome_shell(layout.get("biomes", []), float(layout["top_y"]), float(layout["bottom_y"]))
 	for piece in layout["pieces"]:
 		_spawn_piece(piece)
+	_flush_mesh_batches()
 	for amb in layout.get("ambient_lights", []):
 		_spawn_ambient_light(amb)
 	for pickup_position in layout["pickups"]:
@@ -296,6 +310,7 @@ func _post_physics_setup() -> void:
 	_collect_managed_lights()
 	_update_camera_lights()
 	print("[AshRace] Managed lights: %d (cleared %d WorldEnvironment light refs, stripped %d autoload light refs)" % [_managed_lights.size(), cleared_env_refs, stripped_autoload_refs])
+	print("[AshRace] Batched %d static pieces into %d MultiMesh chunks" % [_batched_piece_count, _batched_chunk_count])
 
 func _clear_light_containers_on_node(node: Node, clear_by_name: bool) -> int:
 	var cleared: int = 0
@@ -573,6 +588,46 @@ func _find_surface_near(space: PhysicsDirectSpaceState3D, origin: Vector3, max_d
 			return Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.4
 	return Vector3.INF
 
+func _stop_node_audio_recursive(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is AudioStreamPlayer3D and node.playing:
+		node.stop()
+	elif node is AudioStreamPlayer and node.playing:
+		node.stop()
+	for ch in node.get_children():
+		_stop_node_audio_recursive(ch)
+
+func _set_centipede_sleeping(centipede: Node3D, sleeping: bool) -> void:
+	if centipede == null or not is_instance_valid(centipede):
+		return
+	var cid: int = centipede.get_instance_id()
+	_centipede_sleeping[cid] = sleeping
+	var target_mode: Node.ProcessMode = Node.PROCESS_MODE_DISABLED if sleeping else Node.PROCESS_MODE_INHERIT
+	centipede.process_mode = target_mode
+	centipede.visible = not sleeping
+	if sleeping:
+		_stop_node_audio_recursive(centipede)
+	var sections: Variant = centipede.get("_body_sections")
+	if sections is Array:
+		var sec_arr: Array = sections
+		for sec in sec_arr:
+			if sec != null and sec.root != null and is_instance_valid(sec.root):
+				var sroot: Node = sec.root
+				if sroot != centipede and not centipede.is_ancestor_of(sroot):
+					if sroot is Node3D:
+						(sroot as Node3D).visible = not sleeping
+					sroot.process_mode = target_mode
+	if not sleeping:
+		var mon: Dictionary = _centipede_monitors.get(cid, {"last_pos": centipede.global_position, "stuck_time": 0.0, "cooldown": 0.0})
+		mon["last_pos"] = centipede.global_position
+		mon["stuck_time"] = 0.0
+		mon["cooldown"] = 4.0
+		_centipede_monitors[cid] = mon
+		var pf: Node = centipede.get_node_or_null("Pathfinder")
+		if pf != null and pf.get("pathing_misses_in_a_row") != null:
+			pf.pathing_misses_in_a_row = 0
+
 func _maintain_centipedes(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
@@ -585,6 +640,21 @@ func _maintain_centipedes(delta: float) -> void:
 			continue
 		var pos := centipede.global_position
 		var home: Vector3 = centipede.get_meta("race_spawn", pos)
+		var cid: int = centipede.get_instance_id()
+		var dist_to_player: float = pos.distance_to(player_pos)
+		var is_sleeping: bool = bool(_centipede_sleeping.get(cid, false))
+
+		if not _centipede_grace.has(cid):
+			if not is_sleeping and dist_to_player > CENTIPEDE_SLEEP_DIST:
+				_set_centipede_sleeping(centipede, true)
+				continue
+			if is_sleeping:
+				if dist_to_player <= CENTIPEDE_WAKE_DIST:
+					_set_centipede_sleeping(centipede, false)
+				else:
+					continue
+		elif is_sleeping:
+			_set_centipede_sleeping(centipede, false)
 
 		# Only keep centipedes off the spawn overlook itself and inside the cave bounds — NEVER trap them below -420m!
 		var on_spawn_pad := pos.y > -35.0 or pos.distance_to(spawn) < 55.0
@@ -594,7 +664,6 @@ func _maintain_centipedes(delta: float) -> void:
 			_teleport_centipede(centipede, home)
 			continue
 
-		var cid := centipede.get_instance_id()
 		if _centipede_grace.has(cid):
 			var grace: Dictionary = _centipede_grace[cid]
 			var rem_sec := float(int(grace["until_ms"]) - Time.get_ticks_msec()) * 0.001
@@ -676,6 +745,8 @@ func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RE
 
 		if not already_in_grace and head_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS and body_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS:
 			continue
+		if bool(_centipede_sleeping.get(cid, false)):
+			_set_centipede_sleeping(centipede, false)
 
 		var retreat_target := pick_centipede_grace_target(checkpoint_pos, centipede.global_position)
 		if enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE):
@@ -877,9 +948,201 @@ func _load_packed(path: String) -> PackedScene:
 	_packed_cache[path] = packed
 	return packed
 
+func _piece_world_transform(piece: Dictionary) -> Transform3D:
+	if piece.has("transform"):
+		var xf: Transform3D = piece["transform"]
+		return xf
+	var pos: Vector3 = piece["position"]
+	var rot: Vector3 = piece["rotation"]
+	var sp: Variant = piece["scale"]
+	var svec: Vector3 = sp if sp is Vector3 else Vector3.ONE * float(sp)
+	return Transform3D(Basis.from_euler(rot) * Basis.from_scale(svec), pos)
+
+func _relative_transform(root_node: Node3D, target_node: Node3D) -> Transform3D:
+	var xf: Transform3D = Transform3D.IDENTITY
+	var cur: Node = target_node
+	while cur != null and cur != root_node:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+func _collect_batch_template_nodes(root_node: Node3D, node: Node, meshes: Array, cols: Array) -> bool:
+	if node == null:
+		return true
+	if node.get_script() != null:
+		return false
+	if node is Light3D or node is Area3D or node is AnimationPlayer or node is AudioStreamPlayer3D or node is GPUParticles3D or node is CPUParticles3D:
+		return false
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node
+		if mi.mesh != null:
+			var sc: int = mi.get_surface_override_material_count()
+			for si in sc:
+				if mi.get_surface_override_material(si) != null:
+					return false
+			meshes.append(mi)
+	elif node is CollisionShape3D:
+		var cs: CollisionShape3D = node
+		if cs.shape != null:
+			cols.append({"shape": cs.shape, "xform": _relative_transform(root_node, cs)})
+	for ch in node.get_children():
+		if not _collect_batch_template_nodes(root_node, ch, meshes, cols):
+			return false
+	return true
+
+func _get_glb_batch_template(path: String) -> Dictionary:
+	if _batch_templates.has(path):
+		var cached: Dictionary = _batch_templates[path]
+		return cached
+	var packed: PackedScene = _load_packed(path)
+	if packed == null:
+		var fail_null: Dictionary = {"ok": false}
+		_batch_templates[path] = fail_null
+		return fail_null
+	var inst: Node = packed.instantiate()
+	if not (inst is Node3D):
+		inst.free()
+		var fail_type: Dictionary = {"ok": false}
+		_batch_templates[path] = fail_type
+		return fail_type
+	var root3d: Node3D = inst
+	if _should_seal_mesh(path):
+		_seal_open_meshes(root3d)
+	var meshes: Array = []
+	var cols: Array = []
+	var valid: bool = _collect_batch_template_nodes(root3d, root3d, meshes, cols)
+	if not valid or meshes.size() != 1:
+		root3d.free()
+		var fail_struct: Dictionary = {"ok": false}
+		_batch_templates[path] = fail_struct
+		return fail_struct
+	var mi: MeshInstance3D = meshes[0]
+	var mesh_xform: Transform3D = _relative_transform(root3d, mi)
+	if mesh_xform.basis.determinant() <= 0.0:
+		root3d.free()
+		var fail_det: Dictionary = {"ok": false}
+		_batch_templates[path] = fail_det
+		return fail_det
+	if cols.is_empty() and _should_auto_collide(path):
+		var auto_shape: ConcavePolygonShape3D = _get_sealed_concave_shape(mi.mesh)
+		if auto_shape != null:
+			cols.append({"shape": auto_shape, "xform": mesh_xform})
+	var res: Dictionary = {
+		"ok": true,
+		"mesh": mi.mesh,
+		"mesh_xform": mesh_xform,
+		"default_mat": mi.material_override,
+		"cols": cols,
+	}
+	root3d.free()
+	_batch_templates[path] = res
+	return res
+
+func _queue_batch_instance(mesh: Mesh, mat: Material, xform: Transform3D) -> void:
+	var chunk_idx: int = int(floor(xform.origin.y / MESH_BATCH_CHUNK_Y))
+	var mat_id_key: int = mat.get_instance_id() if mat != null else 0
+	var bucket_key: String = "%d:%d:%d" % [chunk_idx, mesh.get_instance_id(), mat_id_key]
+	if not _batch_buckets.has(bucket_key):
+		var new_bucket: Dictionary = {"mesh": mesh, "mat": mat, "xforms": []}
+		_batch_buckets[bucket_key] = new_bucket
+	var bucket: Dictionary = _batch_buckets[bucket_key]
+	var xforms: Array = bucket["xforms"]
+	xforms.append(xform)
+	_batched_piece_count += 1
+
+func _try_spawn_batched_piece(piece: Dictionary, path: String, mat_id: String) -> bool:
+	if piece.has("light") and piece["light"] is Dictionary:
+		return false
+	if path == "proc:brazier_pillar":
+		return false
+	if path.find("Shrub_01") != -1 or path.find("Corpse_") != -1 or path.find("Plant_") != -1 or path.find("sand_shelf") != -1:
+		return false
+	if bool(piece.get("mirror", false)):
+		return false
+	var world_xform: Transform3D = _piece_world_transform(piece)
+	if world_xform.basis.determinant() <= 0.0:
+		return false
+	if path.begins_with("proc:"):
+		var blocks = _get_blocks()
+		if blocks == null:
+			return false
+		var btype: String = path.substr(5)
+		var pmesh: Mesh = blocks.get_block_mesh(btype)
+		if pmesh == null:
+			return false
+		var pshape: ConcavePolygonShape3D = blocks.get_block_shape(btype)
+		var use_mat_id: String = mat_id if mat_id != "" else String(blocks._default_mat_for(btype))
+		var pmat: Material = blocks.get_material(use_mat_id)
+		_queue_batch_instance(pmesh, pmat, world_xform)
+		if pshape != null:
+			var pbody := StaticBody3D.new()
+			pbody.collision_layer = 1
+			pbody.collision_mask = 1
+			pbody.transform = world_xform
+			var pcs := CollisionShape3D.new()
+			pcs.shape = pshape
+			pbody.add_child(pcs)
+			add_child(pbody)
+		return true
+	if path.ends_with(".glb"):
+		var tmpl: Dictionary = _get_glb_batch_template(path)
+		if not bool(tmpl.get("ok", false)):
+			return false
+		var gmat: Material = tmpl.get("default_mat", null)
+		if mat_id != "" and _should_override_material(path):
+			var blocks_g = _get_blocks()
+			if blocks_g != null:
+				var ov: Material = blocks_g.get_material(mat_id)
+				if ov != null:
+					gmat = ov
+		var gmesh: Mesh = tmpl["mesh"]
+		var mesh_xform: Transform3D = tmpl["mesh_xform"]
+		_queue_batch_instance(gmesh, gmat, world_xform * mesh_xform)
+		var gcols: Array = tmpl["cols"]
+		if not gcols.is_empty():
+			var gbody := StaticBody3D.new()
+			gbody.collision_layer = 1
+			gbody.collision_mask = 1
+			gbody.transform = world_xform
+			for raw_ce in gcols:
+				var ce: Dictionary = raw_ce
+				var gcs := CollisionShape3D.new()
+				gcs.shape = ce["shape"]
+				gcs.transform = ce["xform"]
+				gbody.add_child(gcs)
+			add_child(gbody)
+		return true
+	return false
+
+func _flush_mesh_batches() -> void:
+	for raw_bucket in _batch_buckets.values():
+		var bucket: Dictionary = raw_bucket
+		var xforms: Array = bucket["xforms"]
+		if xforms.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = bucket["mesh"]
+		mm.instance_count = xforms.size()
+		for i in xforms.size():
+			var xf: Transform3D = xforms[i]
+			mm.set_instance_transform(i, xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "MeshBatch_%d" % _batched_chunk_count
+		mmi.multimesh = mm
+		var mat: Material = bucket["mat"]
+		if mat != null:
+			mmi.material_override = mat
+		add_child(mmi)
+		_batched_chunk_count += 1
+	_batch_buckets.clear()
+
 func _spawn_piece(piece: Dictionary) -> void:
 	var path := String(piece["path"])
 	var mat_id := String(piece.get("mat", ""))
+	if _try_spawn_batched_piece(piece, path, mat_id):
+		return
 	var node: Node3D = null
 	if path.begins_with("proc:"):
 		var blocks = _get_blocks()
@@ -1174,10 +1437,21 @@ func _ensure_trimesh_collision(node: Node) -> void:
 	for child in node.get_children():
 		_ensure_trimesh_collision(child)
 
+func _apply_clutter_lod(node: Node, max_dist: float) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node
+		mi.visibility_range_end = max_dist
+		mi.visibility_range_end_margin = 25.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_apply_clutter_lod(child, max_dist)
+
 func _finalize_native_piece(node: Node3D, path: String, mat_id: String) -> void:
 	if _should_auto_collide(path) and not _has_collision_body(node):
 		_ensure_trimesh_collision(node)
 	_set_piece_collision(node)
+	if path.find("Shrub_01") != -1 or path.find("Corpse_") != -1 or path.find("Plant_") != -1:
+		_apply_clutter_lod(node, CLUTTER_VISIBILITY_END)
 	var blocks = _get_blocks()
 	if blocks != null:
 		if path.find("sand_shelf") != -1:
