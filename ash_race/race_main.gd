@@ -333,6 +333,12 @@ func _process(delta: float) -> void:
 	_watch_race_scene()
 	if ui.menu_open() and not race_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if ui.pb_prompt_open():
+		if not get_tree().paused:
+			get_tree().paused = true
+		if Game:
+			Game.in_main_menu = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if showing_results:
 		_release_menu_input()
 	if not race_active:
@@ -3015,10 +3021,18 @@ func _on_leaderboard_user_pb_loaded(board_name: String, has_pb: bool, pb_ms: int
 	var new_str: String = ui.format_time(float(new_ms) / 1000.0)
 	var prev_line := ("Previous PB: %s" % ui.format_time(float(pb_ms) / 1000.0)) if (has_pb and pb_ms > 0) else "No previous PB recorded"
 	var body_txt := "%s (%s)\nNew time: %s\n%s\n\nWould you like to upload your new personal best to the leaderboards?" % [ch_label, ch_period, new_str, prev_line]
+	if Game:
+		Game.in_main_menu = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_pb_upload_prompt("NEW PERSONAL BEST!", body_txt)
 
 func _on_pb_upload_confirmed() -> void:
 	ui.hide_pb_upload_prompt()
+	if Game:
+		Game.in_main_menu = false
+	if not _is_pause_menu_open():
+		get_tree().paused = false
 	if not _pending_pb_upload.is_empty():
 		var bname: String = String(_pending_pb_upload.get("board_name", ""))
 		var score_ms: int = int(_pending_pb_upload.get("score_ms", 0))
@@ -3033,6 +3047,10 @@ func _on_pb_upload_confirmed() -> void:
 
 func _on_pb_upload_declined() -> void:
 	ui.hide_pb_upload_prompt()
+	if Game:
+		Game.in_main_menu = false
+	if not _is_pause_menu_open():
+		get_tree().paused = false
 	if not _pending_pb_upload.is_empty():
 		_log("Player declined leaderboard upload for %s" % String(_pending_pb_upload.get("board_name", "")))
 		_pending_pb_upload.clear()
