@@ -606,14 +606,16 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 	holder.add_child(coal)
 
 	var omni := OmniLight3D.new()
+	omni.name = "BiomeBrazierLight"
+	omni.set_meta("light_tier", "brazier")
 	omni.light_color = col
 	omni.light_energy = energy
 	omni.omni_range = rng_m
 	omni.omni_attenuation = 0.85
 	omni.shadow_enabled = false
 	omni.distance_fade_enabled = true
-	omni.distance_fade_begin = 340.0
-	omni.distance_fade_length = 120.0
+	omni.distance_fade_begin = 750.0
+	omni.distance_fade_length = 250.0
 	omni.position = Vector3(0.0, 0.95 if btype == "iron_cage_ring" else 0.55, 0.0)
 	holder.add_child(omni)
 

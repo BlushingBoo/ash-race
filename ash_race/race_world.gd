@@ -143,6 +143,7 @@ var _base_fog_density := 0.0017
 var _managed_lights: Array[Light3D] = []
 var _light_cull_accum: float = 99.0
 var _desired_light_vis: Dictionary = {}
+var _light_tiers: Dictionary = {}
 var _setting_light_vis: bool = false
 var _external_flip_logs: int = 0
 
@@ -283,47 +284,18 @@ func _post_physics_setup() -> void:
 	_ground_surface_props()
 	_ground_brazier_pillars()
 	_snap_centipedes_to_surface()
-	# Prevent WorldEnvironment's native scripts/timers and autoload light lists from flipping visibility.
-	var cleared_env_refs: int = _disable_world_env_scripts(_world_env)
+	# Keep WorldEnvironment processing active so cavern brightness stays normal; only strip
+	# its dirlight list and any references to our managed Omni/Spot lights.
+	var cleared_env_refs: int = 0
+	if _world_env and is_instance_valid(_world_env):
+		if _world_env.get("_all_dirlights_in_level") is Array:
+			_world_env._all_dirlights_in_level.clear()
+			cleared_env_refs += 1
+		cleared_env_refs += _clear_light_containers_on_node(_world_env, false)
 	var stripped_autoload_refs: int = _strip_autoload_light_refs()
 	_collect_managed_lights()
 	_update_camera_lights()
 	print("[AshRace] Managed lights: %d (cleared %d WorldEnvironment light refs, stripped %d autoload light refs)" % [_managed_lights.size(), cleared_env_refs, stripped_autoload_refs])
-
-func _disable_world_env_scripts(node: Node) -> int:
-	if node == null or not is_instance_valid(node):
-		return 0
-	var cleared: int = 0
-	node.set_process(false)
-	node.set_physics_process(false)
-	node.set_process_internal(false)
-	node.set_physics_process_internal(false)
-	cleared += _clear_light_containers_on_node(node, true)
-	for ch in node.get_children():
-		cleared += _disable_world_env_subtree(ch)
-	return cleared
-
-func _disable_world_env_subtree(node: Node) -> int:
-	if node == null or not is_instance_valid(node):
-		return 0
-	var cleared: int = 0
-	if node is Timer:
-		var t: Timer = node
-		t.stop()
-		t.autostart = false
-		t.set_process(false)
-		t.set_physics_process(false)
-		t.set_process_internal(false)
-		t.set_physics_process_internal(false)
-	elif node.get_script() != null:
-		node.set_process(false)
-		node.set_physics_process(false)
-		node.set_process_internal(false)
-		node.set_physics_process_internal(false)
-		cleared += _clear_light_containers_on_node(node, true)
-	for ch in node.get_children():
-		cleared += _disable_world_env_subtree(ch)
-	return cleared
 
 func _clear_light_containers_on_node(node: Node, clear_by_name: bool) -> int:
 	var cleared: int = 0
@@ -346,7 +318,7 @@ func _clear_light_containers_on_node(node: Node, clear_by_name: bool) -> int:
 			else:
 				for i in range(arr.size() - 1, -1, -1):
 					var item: Variant = arr[i]
-					if item is Light3D and is_instance_valid(item) and (clear_by_name or is_ancestor_of(item)):
+					if (item is OmniLight3D or item is SpotLight3D) and is_instance_valid(item) and is_ancestor_of(item):
 						arr.remove_at(i)
 						cleared += 1
 		elif val is Dictionary:
@@ -358,8 +330,8 @@ func _clear_light_containers_on_node(node: Node, clear_by_name: bool) -> int:
 				var keys_to_erase: Array = []
 				for k in dict.keys():
 					var v: Variant = dict[k]
-					var k_hit: bool = (k is Light3D and is_instance_valid(k) and (clear_by_name or is_ancestor_of(k)))
-					var v_hit: bool = (v is Light3D and is_instance_valid(v) and (clear_by_name or is_ancestor_of(v)))
+					var k_hit: bool = ((k is OmniLight3D or k is SpotLight3D) and is_instance_valid(k) and is_ancestor_of(k))
+					var v_hit: bool = ((v is OmniLight3D or v is SpotLight3D) and is_instance_valid(v) and is_ancestor_of(v))
 					if k_hit or v_hit:
 						keys_to_erase.append(k)
 				for ek in keys_to_erase:
@@ -402,7 +374,32 @@ func _process(delta: float) -> void:
 func _collect_managed_lights() -> void:
 	_managed_lights.clear()
 	_desired_light_vis.clear()
+	_light_tiers.clear()
 	_scan_lights_recursive(self)
+
+func _classify_light_tier(light: Light3D) -> String:
+	var ft: int = int(light.get_meta("finish_tier", 0))
+	if ft == 1:
+		return "finish1"
+	if ft == 2:
+		return "finish2"
+	var lname: String = String(light.name)
+	var meta_tier: String = String(light.get_meta("light_tier", ""))
+	if lname == "BiomeAmbientWash" or meta_tier == "ambient":
+		return "ambient"
+	if lname == "BiomeBrazierLight" or meta_tier == "brazier":
+		return "brazier"
+	var anc: Node = light.get_parent()
+	while anc != null and anc != self:
+		var aname: String = String(anc.name)
+		if aname.begins_with("CheckpointGroup_"):
+			return "checkpoint"
+		if aname == "BiomeAccentLight":
+			return "brazier"
+		if aname == "FinishGoal":
+			return "finish2"
+		anc = anc.get_parent()
+	return "other"
 
 func _scan_lights_recursive(node: Node) -> void:
 	if node == null or not is_instance_valid(node):
@@ -413,6 +410,7 @@ func _scan_lights_recursive(node: Node) -> void:
 	if node is Light3D and not (node is DirectionalLight3D):
 		var light_node: Light3D = node
 		_managed_lights.append(light_node)
+		_light_tiers[light_node.get_instance_id()] = _classify_light_tier(light_node)
 		var cb: Callable = _on_managed_light_visibility_changed.bind(light_node)
 		if not light_node.visibility_changed.is_connected(cb):
 			light_node.visibility_changed.connect(cb)
@@ -452,34 +450,39 @@ func _update_camera_lights() -> void:
 		ref_pos = cam.global_position
 	elif Game and Game.climber != null and is_instance_valid(Game.climber):
 		ref_pos = Game.climber.global_position
-	var finish_tier1_sq: float = 2200.0 * 2200.0
-	var finish_tier2_sq: float = 900.0 * 900.0
-	var max_dist_sq: float = 620.0 * 620.0
+	var finish_tier1_sq: float = 2400.0 * 2400.0
+	var finish_tier2_sq: float = 1100.0 * 1100.0
+	var ambient_dist_sq: float = 1300.0 * 1300.0
+	var brazier_dist_sq: float = 1050.0 * 1050.0
+	var checkpoint_dist_sq: float = 1050.0 * 1050.0
+	var max_dist_sq: float = 650.0 * 650.0
 	var omni_candidates: Array = []
 	var spot_candidates: Array = []
 	for light in _managed_lights:
 		if light == null or not is_instance_valid(light):
 			continue
 		var d_sq: float = light.global_position.distance_squared_to(ref_pos)
-		var finish_tier: int = int(light.get_meta("finish_tier", 0))
-		if finish_tier == 1:
+		var lid: int = light.get_instance_id()
+		var tier: String = String(_light_tiers.get(lid, "other"))
+		if tier == "finish1":
 			_set_managed_light_visible(light, d_sq <= finish_tier1_sq)
 			continue
-		if finish_tier == 2:
+		if tier == "finish2":
 			_set_managed_light_visible(light, d_sq <= finish_tier2_sq)
+			continue
+		if tier == "ambient":
+			_set_managed_light_visible(light, d_sq <= ambient_dist_sq)
+			continue
+		if tier == "brazier":
+			_set_managed_light_visible(light, d_sq <= brazier_dist_sq)
+			continue
+		if tier == "checkpoint":
+			_set_managed_light_visible(light, d_sq <= checkpoint_dist_sq)
 			continue
 		if d_sq > max_dist_sq:
 			_set_managed_light_visible(light, false)
 			continue
 		var score: float = d_sq
-		if light.name == "BiomeAmbientWash":
-			score = d_sq * 0.45
-		else:
-			var parent_node: Node = light.get_parent()
-			if parent_node != null:
-				var pname: String = String(parent_node.name)
-				if pname.begins_with("CheckpointGroup_"):
-					score = d_sq * 0.55
 		if light.visible:
 			score *= 0.85
 		var entry: Dictionary = {"light": light, "score": score}
@@ -493,13 +496,13 @@ func _update_camera_lights() -> void:
 		return float(a["score"]) < float(b["score"])
 	omni_candidates.sort_custom(sort_by_score)
 	spot_candidates.sort_custom(sort_by_score)
-	var omni_limit: int = 24
+	var omni_limit: int = 96
 	for i in omni_candidates.size():
 		var ol_entry: Dictionary = omni_candidates[i]
 		var ol: Light3D = ol_entry["light"]
 		var want_omni: bool = i < omni_limit
 		_set_managed_light_visible(ol, want_omni)
-	var spot_limit: int = 10
+	var spot_limit: int = 32
 	for i in spot_candidates.size():
 		var sl_entry: Dictionary = spot_candidates[i]
 		var sl: Light3D = sl_entry["light"]
@@ -832,7 +835,6 @@ func _add_environment() -> void:
 		_world_env = env
 		if _world_env.environment:
 			_world_env.environment = _world_env.environment.duplicate()
-		_disable_world_env_scripts(_world_env)
 
 	update_opening_lighting(0.0)
 
@@ -922,9 +924,10 @@ func _spawn_ambient_light(amb: Dictionary) -> void:
 	omni.omni_range = clampf(float(amb.get("range", 130.0)), 80.0, 175.0)
 	omni.omni_attenuation = 0.75
 	omni.shadow_enabled = false
+	omni.set_meta("light_tier", "ambient")
 	omni.distance_fade_enabled = true
-	omni.distance_fade_begin = 460.0
-	omni.distance_fade_length = 140.0
+	omni.distance_fade_begin = 950.0
+	omni.distance_fade_length = 300.0
 	add_child(omni)
 
 func _ground_surface_props() -> void:
@@ -1762,6 +1765,9 @@ func _spawn_checkpoint_group(idx: int, entry: Dictionary) -> void:
 	glow.light_color = Color(0.20, 0.65, 0.56)
 	glow.light_energy = 3.6
 	glow.omni_range = 14.0
+	glow.distance_fade_enabled = true
+	glow.distance_fade_begin = 750.0
+	glow.distance_fade_length = 250.0
 	glow.position = Vector3(0.0, 3.45, 0.0)
 	group.add_child(glow)
 
@@ -1770,6 +1776,9 @@ func _spawn_checkpoint_group(idx: int, entry: Dictionary) -> void:
 	pool.light_energy = 24.0
 	pool.spot_range = 6.2
 	pool.spot_angle = 62.0
+	pool.distance_fade_enabled = true
+	pool.distance_fade_begin = 750.0
+	pool.distance_fade_length = 250.0
 	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	pool.position = Vector3(0.0, 2.35, 0.0)
 	group.add_child(pool)
@@ -2108,7 +2117,7 @@ func _add_finish() -> void:
 		mlight.light_energy = float(pal["brazier_energy"])
 		mlight.omni_range = float(pal["brazier_range"])
 		mlight.distance_fade_enabled = true
-		mlight.distance_fade_begin = 600.0
+		mlight.distance_fade_begin = 800.0
 		mlight.distance_fade_length = 250.0
 		mlight.set_meta("finish_tier", 2)
 		mlight.position = marker_pos + Vector3(0.0, 3.2, 0.0)
