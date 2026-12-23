@@ -4,13 +4,13 @@ Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It 
 
 > This repository contains only the mod. It does not include Idols of Ash—you need your own copy of the game.
 
-## Download (v1.1.1)
+## Download (v1.1.2)
 
 Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-race/releases/latest):
 
-- **[AshRace-v1.1.1-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.1-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
-- **[AshRace-v1.1.1.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.1.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
-- **[AshRace-v1.1.1-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.1-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
+- **[AshRace-v1.1.2-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **[AshRace-v1.1.2.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.1.2-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
 
 ## What the mod adds
 
@@ -34,7 +34,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
   - **Week**: 4000 m, **Nightmare** difficulty, unlimited lives (ISO-8601 week)
   - **Month**: 6000 m, **Cinder** difficulty, unlimited lives
   - Seeds are derived deterministically from the UTC date/week/month (stable across updates when level generation is unchanged), while Steam leaderboards include the mod's 8-character build hash so incompatible builds stay on separate boards.
-  - Personal bests submit automatically from solo **Quick Start**, **Free-For-All**, and regular **Teams** lobbies when seed, difficulty, and length match (**Team Rush** races cannot submit times because checkpoints and lives are shared).
+  - Beating your personal best in solo **Quick Start**, **Free-For-All**, or regular **Teams** lobbies (when seed, difficulty, and length match) prompts you to confirm whether to upload your time to the leaderboard (**Team Rush** races cannot submit times because checkpoints and lives are shared).
 - **Full controller navigation** across the main menu (`CLIMB LEADERBOARDS` in the top right), Ash Race lobby menu, Leaderboards viewer (**LB/RB** switch tabs, **B** goes back), and results screen.
 - Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
 - **Zero-restart auto-updater**: On main menu startup, `race_loader.gd` checks GitHub Releases (`manifest.json`) and prompts to download, SHA-256-verify, and hot-swap new builds without restarting the game (with a **LATER** option to stay on a specific build).
@@ -46,7 +46,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 1: Windows Installer (recommended)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Run `AshRace-v1.1.1-Setup.exe`.
+2. Run `AshRace-v1.1.2-Setup.exe`.
 3. Confirm your `IdolsOfAsh` folder (auto-detected from Steam) and click **Install**.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -54,7 +54,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 2: Portable ZIP (`install.bat`)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Extract `AshRace-v1.1.1.zip`.
+2. Extract `AshRace-v1.1.2.zip`.
 3. Run `install.bat`. It will automatically locate your Steam `IdolsOfAsh` folder. If Steam isn't detected, copy `install.bat`, `override.cfg`, and the `ash_race` folder next to `idols_of_ash.exe` and run `install.bat` again.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -65,7 +65,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 > - **MicroSD card + internal storage (`compatdata`):** On Steam Deck, if *Idols of Ash* is installed on a microSD card, Steam often stores its Proton `compatdata/<APPID>/` prefix on **internal storage** (`~/.local/share/Steam/steamapps/compatdata/<APPID>/`) instead of on the microSD card. Older versions of `install.sh` (including `v1.0.0`) assumed `compatdata` was on the same drive as the game and could create an unused folder on the microSD card. If the script doesn't place the files in the active prefix, copy the 6 `.gd` scripts manually into the real `compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/` folder on internal storage (while keeping `override.cfg` next to `idols_of_ash.exe`).
 
 1. Switch **Idols of Ash** to **Proton** in Steam (see above), start it once, then quit, so the prefix and user folder are created.
-2. Extract `AshRace-v1.1.1-linux.tar.gz` and run:
+2. Extract `AshRace-v1.1.2-linux.tar.gz` and run:
    ```bash
    bash install.sh
    ```
