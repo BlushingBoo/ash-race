@@ -1451,6 +1451,8 @@ func show_pb_upload_prompt(title_text: String, body_text: String) -> void:
 func hide_pb_upload_prompt() -> void:
 	if pb_prompt_overlay:
 		pb_prompt_overlay.visible = false
+	if not menu_open():
+		hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func show_challenge_menu() -> void:
 	visible = true

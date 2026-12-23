@@ -542,7 +542,8 @@ func _restore_menu_nodes() -> void:
 	hidden_menu_nodes.clear()
 
 func _release_menu_input() -> void:
-	Game.request_pause_next_frame()
+	if not get_tree().paused and Game and Game.has_method("request_pause_next_frame"):
+		Game.request_pause_next_frame()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if ui.menu_panel.get_parent() != ui.hud_root:
 		ui.attach_menu(ui.hud_root)
@@ -1956,16 +1957,33 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 
 	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B debug  •  N names  •  M graph  •  Tab board  •  Esc menu")
 	ui.hide_pb_upload_prompt()
+	ui.hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if Game and Game.has_method("request_unpause_next_frame"):
+		Game.request_unpause_next_frame()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	call_deferred("_finish_enter_spectate")
+	_finish_enter_spectate()
 
 func _finish_enter_spectate() -> void:
+	# Wait two frames so any Game.request_pause_next_frame() queued on the results screen has flushed.
+	await get_tree().process_frame
 	if not spectating:
 		return
 	get_tree().paused = false
+	var pause_ui := get_tree().root.find_child("PauseMenuUi", true, false)
+	if pause_ui and is_instance_valid(pause_ui) and pause_ui.visible:
+		if pause_ui.has_method("on_click_resume"):
+			pause_ui.on_click_resume()
+		else:
+			pause_ui.visible = false
 	if ui and ui.menu_panel:
 		ui.menu_panel.visible = false
 		ui.results_box.visible = false
+		ui.hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await get_tree().process_frame
+	if not spectating:
+		return
+	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
@@ -2201,6 +2219,7 @@ func _surrender_race() -> void:
 	_enter_spectate_mode(start_pos, start_yaw)
 
 func _on_results_spectate() -> void:
+	_log("Results SPECTATE triggered (race_active=%s, showing_results=%s, spectating=%s)" % [str(race_active), str(showing_results), str(spectating)])
 	if not race_active:
 		return
 	var start_pos := Vector3(0.0, -100.0, 0.0)
