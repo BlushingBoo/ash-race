@@ -13,6 +13,7 @@ signal team_eliminated(team: int, checkpoint_depth: float, survival_time: float)
 signal net_error(message: String)
 signal peer_left(peer_id: int)
 signal leaderboard_loaded(board_name: String, entries: Array, status_text: String)
+signal leaderboard_user_pb_loaded(board_name: String, has_pb: bool, pb_ms: int, global_rank: int)
 signal leaderboard_submitted(board_name: String, success: bool, score_ms: int, global_rank: int, score_changed: bool)
 
 const DEFAULT_PORT := 24567
@@ -1050,6 +1051,16 @@ func fetch_leaderboard(board_name: String, scope: String = "global", allow_creat
 	})
 	_pump_leaderboard_queue()
 
+func fetch_user_pb(board_name: String) -> void:
+	if not steam_available or steam == null or not steam.has_method("findOrCreateLeaderboard") or not steam.has_method("downloadLeaderboardEntries"):
+		return
+	_lb_queue.append({
+		"action": "user_pb",
+		"board": board_name,
+		"allow_create": true,
+	})
+	_pump_leaderboard_queue()
+
 func submit_leaderboard_score(board_name: String, score_ms: int) -> void:
 	if not steam_available or steam == null or not steam.has_method("findOrCreateLeaderboard") or not steam.has_method("uploadLeaderboardScore"):
 		leaderboard_submitted.emit(board_name, false, score_ms, 0, false)
@@ -1082,6 +1093,9 @@ func _execute_active_leaderboard_op(handle: int) -> void:
 	if action == "upload":
 		var score_ms: int = int(_lb_active.get("score_ms", 1))
 		steam.uploadLeaderboardScore(score_ms, true, PackedInt32Array(), handle)
+	elif action == "user_pb":
+		var req_around := _steam_const("LEADERBOARD_DATA_REQUEST_GLOBAL_AROUND_USER", 1)
+		steam.downloadLeaderboardEntries(0, 0, req_around, handle)
 	elif action == "download":
 		var scope: String = String(_lb_active.get("scope", "global"))
 		var req_type := _steam_const("LEADERBOARD_DATA_REQUEST_GLOBAL", 0)
@@ -1109,6 +1123,8 @@ func _on_leaderboard_find_result(handle: int, found: int) -> void:
 		_lb_active = {}
 		if action == "upload":
 			leaderboard_submitted.emit(board_name, false, failed_score_ms, 0, false)
+		elif action == "user_pb":
+			leaderboard_user_pb_loaded.emit(board_name, false, 0, 0)
 		else:
 			var empty_msg := "Steam leaderboard unavailable for this build." if was_allow_create else "No leaderboard recorded for this period."
 			leaderboard_loaded.emit(board_name, [], empty_msg)
@@ -1120,7 +1136,25 @@ func _on_leaderboard_find_result(handle: int, found: int) -> void:
 
 func _on_leaderboard_scores_downloaded(_message: String, handle: int, result: Array) -> void:
 	var board_name: String = String(_lb_handle_to_name.get(handle, _lb_active.get("board", "")))
+	var active_action: String = String(_lb_active.get("action", ""))
 	var my_sid := _local_steam_id()
+	if active_action == "user_pb":
+		_lb_active = {}
+		var has_pb := false
+		var pb_ms := 0
+		var pb_rank := 0
+		for raw in result:
+			if not (raw is Dictionary):
+				continue
+			var sid: int = int(raw.get("steam_id", 0))
+			if my_sid == 0 or sid == my_sid:
+				has_pb = true
+				pb_ms = int(raw.get("score", 0))
+				pb_rank = int(raw.get("global_rank", 0))
+				break
+		leaderboard_user_pb_loaded.emit(board_name, has_pb, pb_ms, pb_rank)
+		_pump_leaderboard_queue()
+		return
 	var entries: Array = []
 	for raw in result:
 		if not (raw is Dictionary):

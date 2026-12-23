@@ -1,7 +1,7 @@
 extends Node
 
 const MOD_DIR := "user://ash_race/"
-const MOD_VERSION := "1.1.1"
+const MOD_VERSION := "1.1.2"
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const TEAM_NAMES := ["Ember", "Ash"]
 const MODE_NAMES := ["Free-For-All", "Teams", "Team Rush"]
@@ -120,6 +120,8 @@ var _spectate_origin_pos := Vector3.ZERO
 var _spectate_origin_yaw := 0.0
 var _has_spectate_origin := false
 var _last_heal_msg_seen := false
+var _last_heal_toast_msec := 0
+var _pending_pb_upload: Dictionary = {}
 var _surrender_button: Button = null
 var _return_lobby_button: Button = null
 var _reopen_lobby_on_menu := false
@@ -174,6 +176,7 @@ func _ready() -> void:
 	net.net_error.connect(_on_net_error)
 	net.peer_left.connect(_drop_ghost)
 	net.leaderboard_loaded.connect(_on_leaderboard_loaded)
+	net.leaderboard_user_pb_loaded.connect(_on_leaderboard_user_pb_loaded)
 	net.leaderboard_submitted.connect(_on_leaderboard_submitted)
 	mod_checksum = _compute_mod_checksum()
 	net.mod_checksum = mod_checksum
@@ -211,6 +214,8 @@ func _connect_ui() -> void:
 	ui.challenge_refresh.connect(_on_challenge_refresh)
 	ui.challenge_quick_start.connect(_on_challenge_quick_start)
 	ui.challenge_closed.connect(_close_submenu)
+	ui.pb_upload_confirmed.connect(_on_pb_upload_confirmed)
+	ui.pb_upload_declined.connect(_on_pb_upload_declined)
 
 func _bind_steam_when_ready() -> void:
 	for i in 90:
@@ -262,13 +267,22 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 		return
-	if showing_results and get_viewport().gui_get_focus_owner() == null and (
-		event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
-		or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
-	):
-		ui.focus_results_default()
-		get_viewport().set_input_as_handled()
-		return
+	if showing_results:
+		if ui.pb_prompt_open():
+			var cancel_pb := event.is_action_pressed("ioa_escape") or event.is_action_pressed("ui_cancel")
+			if not cancel_pb and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+				cancel_pb = true
+			if cancel_pb:
+				_on_pb_upload_declined()
+				get_viewport().set_input_as_handled()
+				return
+		elif get_viewport().gui_get_focus_owner() == null and (
+			event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+			or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
+		):
+			ui.focus_results_default()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_B or event.physical_keycode == KEY_B):
 		if not get_tree().paused and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
 			show_race_hud = not show_race_hud
@@ -427,7 +441,7 @@ func _ensure_menu_button() -> void:
 	if challenge_menu_button and is_instance_valid(challenge_menu_button):
 		challenge_menu_button.visible = not ui.menu_open()
 
-	# Append the Ash Race build checksum to the main menu's bottom-right Version label.
+	# Append the Ash Race build checksum to the main menu's Version label and sharpen legibility.
 	var ver_lbl := menu_ui.find_child("Version", true, false)
 	if ver_lbl is Label and mod_checksum != "":
 		if not ver_lbl.has_meta("_ash_race_orig_text"):
@@ -438,6 +452,16 @@ func _ensure_menu_button() -> void:
 			ver_lbl.text = desired_ver
 			ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ver_lbl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			var ver_font = load("res://Fonts/Beholden/Beholden-Bold.ttf")
+			if ver_font:
+				ver_lbl.add_theme_font_override("font", ver_font)
+			ver_lbl.add_theme_font_size_override("font_size", 12)
+			ver_lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.84, 1.0))
+			ver_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.98))
+			ver_lbl.add_theme_constant_override("outline_size", 2)
+			ver_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+			ver_lbl.add_theme_constant_override("shadow_offset_x", 1)
+			ver_lbl.add_theme_constant_override("shadow_offset_y", 1)
 
 func _show_banner(message: String) -> void:
 	if load_banner and is_instance_valid(load_banner):
@@ -759,6 +783,7 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
+	_pending_pb_upload.clear()
 	_has_spectate_origin = false
 	_spectate_origin_pos = Vector3.ZERO
 	_spectate_origin_yaw = 0.0
@@ -766,16 +791,20 @@ func _begin_local_race(seed_value: int, difficulty: int, game_mode: int = 0, liv
 	race_time = 0.0
 	countdown = 3.0
 	_last_heal_msg_seen = false
+	_last_heal_toast_msec = 0
+	_pending_pb_upload.clear()
 	_clear_ghosts()
 	_reset_player_colors(seed_value)
 	_clear_spectate_camera()
 	_apply_balance(difficulty)
 	var layout: Dictionary = gen.generate(seed_value, difficulty, race_length)
 	var world: Node3D = world_script.new()
+	world.allow_upward_checkpoints = not _is_team_rush()
 	world.build(layout)
 	world.finished.connect(_on_local_finish)
 	world.fell_out.connect(_respawn)
 	world.checkpoint_reached.connect(_on_checkpoint)
+	world.pickup_collected.connect(_on_ember_pickup_collected)
 	get_tree().change_scene_to_node(world)
 	ui.hide_all()
 	_restore_menu_nodes()
@@ -904,16 +933,15 @@ func _intercept_heal_toast(climber: Node) -> void:
 	if hud_node == null or not is_instance_valid(hud_node):
 		return
 	var healed_lbl := hud_node.get_node_or_null("HealedMessage")
+	if healed_lbl == null:
+		healed_lbl = hud_node.find_child("HealedMessage", true, false)
 	if healed_lbl is CanvasItem:
 		var is_showing: bool = healed_lbl.visible and healed_lbl.modulate.a > 0.02
 		if is_showing:
 			healed_lbl.visible = false
 			healed_lbl.modulate.a = 0.0
 			if not _last_heal_msg_seen:
-				var txt := "A latent ember has rekindled some vitality"
-				if healed_lbl is Label and String(healed_lbl.text).strip_edges() != "":
-					txt = String(healed_lbl.text)
-				ui.show_toast(txt, Color(1.0, 0.86, 0.56, 1.0))
+				_show_ember_heal_toast()
 				_last_heal_msg_seen = true
 		else:
 			_last_heal_msg_seen = false
@@ -2195,9 +2223,25 @@ func _play_ember_pickup_sound() -> void:
 		add_child(_fallback_ember_sfx)
 	_fallback_ember_sfx.play()
 
+func _on_ember_pickup_collected() -> void:
+	if not race_active or countdown > 0.0 or local_finished or local_conceded or local_forfeited or spectating:
+		return
+	_show_ember_heal_toast()
+
+func _show_ember_heal_toast() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_heal_toast_msec < 450:
+		return
+	_last_heal_toast_msec = now
+	if ui and ui.has_method("show_toast"):
+		ui.show_toast("A latent ember has rekindled your vitality", Color(1.0, 0.86, 0.56, 1.0))
+
 func _on_checkpoint(stand: Vector3) -> void:
 	var new_depth := maxf(0.0, -stand.y)
-	local_checkpoint_depth = maxf(local_checkpoint_depth, new_depth)
+	if _is_team_rush():
+		local_checkpoint_depth = maxf(local_checkpoint_depth, new_depth)
+	else:
+		local_checkpoint_depth = new_depth
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
 		if climber.has_method("heal"):
@@ -2337,13 +2381,19 @@ func _on_local_finish() -> void:
 		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
-	if not _is_team_rush():
+	if not _is_team_rush() and net.steam_available:
 		var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
 		if not finished_ch.is_empty():
 			var score_ms := maxi(1, int(round(local_finish_time * 1000.0)))
 			var bname := String(finished_ch["board_name"])
-			_log("Submitting %s time %dms to %s" % [String(finished_ch["label"]), score_ms, bname])
-			net.submit_leaderboard_score(bname, score_ms)
+			_pending_pb_upload = {
+				"board_name": bname,
+				"label": String(finished_ch["label"]),
+				"period": String(finished_ch["period"]),
+				"score_ms": score_ms,
+			}
+			_log("Checking current PB for %s (%s) before upload prompt" % [String(finished_ch["label"]), bname])
+			net.fetch_user_pb(bname)
 	_refresh_results()
 
 func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -1.0, from_team_rush_elim: bool = false) -> void:
@@ -2529,6 +2579,7 @@ func _end_race_session() -> void:
 	local_checkpoint_depth = 0.0
 	spectating = false
 	showing_results = false
+	_pending_pb_upload.clear()
 	_has_spectate_origin = false
 	_spectate_origin_pos = Vector3.ZERO
 	_spectate_origin_yaw = 0.0
@@ -2875,6 +2926,41 @@ func _on_leaderboard_loaded(board_name: String, entries: Array, status_text: Str
 		var cur_spec := _get_challenge_spec(_challenge_tab, {}, _challenge_offset)
 		if String(cur_spec["board_name"]) == board_name:
 			_refresh_challenge_ui(false)
+
+func _on_leaderboard_user_pb_loaded(board_name: String, has_pb: bool, pb_ms: int, _global_rank: int) -> void:
+	if _pending_pb_upload.is_empty() or String(_pending_pb_upload.get("board_name", "")) != board_name:
+		return
+	var new_ms: int = int(_pending_pb_upload.get("score_ms", 0))
+	if has_pb and pb_ms > 0 and new_ms >= pb_ms:
+		_log("Did not beat existing PB (%dms vs %dms) for %s; skipping upload prompt" % [new_ms, pb_ms, board_name])
+		_pending_pb_upload.clear()
+		return
+	var ch_label: String = String(_pending_pb_upload.get("label", "Climb Challenge"))
+	var ch_period: String = String(_pending_pb_upload.get("period", ""))
+	var new_str: String = ui.format_time(float(new_ms) / 1000.0)
+	var prev_line := ("Previous PB: %s" % ui.format_time(float(pb_ms) / 1000.0)) if (has_pb and pb_ms > 0) else "No previous PB recorded"
+	var body_txt := "%s (%s)\nNew time: %s\n%s\n\nUpload this time to the Steam leaderboard?" % [ch_label, ch_period, new_str, prev_line]
+	ui.show_pb_upload_prompt("NEW PERSONAL BEST!", body_txt)
+
+func _on_pb_upload_confirmed() -> void:
+	ui.hide_pb_upload_prompt()
+	if not _pending_pb_upload.is_empty():
+		var bname: String = String(_pending_pb_upload.get("board_name", ""))
+		var score_ms: int = int(_pending_pb_upload.get("score_ms", 0))
+		var ch_label: String = String(_pending_pb_upload.get("label", "Leaderboard"))
+		_pending_pb_upload.clear()
+		_log("Player confirmed upload of %s time %dms to %s" % [ch_label, score_ms, bname])
+		net.submit_leaderboard_score(bname, score_ms)
+	if showing_results:
+		ui.call_deferred("focus_results_default")
+
+func _on_pb_upload_declined() -> void:
+	ui.hide_pb_upload_prompt()
+	if not _pending_pb_upload.is_empty():
+		_log("Player declined leaderboard upload for %s" % String(_pending_pb_upload.get("board_name", "")))
+		_pending_pb_upload.clear()
+	if showing_results:
+		ui.call_deferred("focus_results_default")
 
 func _on_leaderboard_submitted(board_name: String, success: bool, score_ms: int, global_rank: int, score_changed: bool) -> void:
 	var label := "Leaderboard"

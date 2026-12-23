@@ -29,6 +29,8 @@ signal challenge_scope_selected(scope: String)
 signal challenge_refresh
 signal challenge_quick_start(kind: String)
 signal challenge_closed
+signal pb_upload_confirmed
+signal pb_upload_declined
 
 var hud_root: Control
 var hud: Label
@@ -92,6 +94,11 @@ var challenge_status_label: Label
 var challenge_rows_box: VBoxContainer
 var challenge_start_button: Button
 var _active_challenge_tab: String = "daily"
+var pb_prompt_overlay: ColorRect
+var pb_prompt_title: Label
+var pb_prompt_body: Label
+var pb_upload_button: Button
+var pb_decline_button: Button
 var mode_button: Button
 var lives_slider: HSlider
 var lives_value_label: Label
@@ -930,6 +937,54 @@ func _ready() -> void:
 	if first_scope_btn != null:
 		challenge_start_button.focus_neighbor_top = challenge_start_button.get_path_to(first_scope_btn)
 
+	# Modal PB Upload Confirmation Prompt (over results screen).
+	pb_prompt_overlay = ColorRect.new()
+	pb_prompt_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pb_prompt_overlay.color = Color(0.0, 0.0, 0.0, 0.65)
+	pb_prompt_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	pb_prompt_overlay.visible = false
+	hud_root.add_child(pb_prompt_overlay)
+
+	var pb_panel := PanelContainer.new()
+	pb_panel.set_anchors_preset(Control.PRESET_CENTER)
+	pb_panel.offset_left = -205
+	pb_panel.offset_top = -82
+	pb_panel.offset_right = 205
+	pb_panel.offset_bottom = 82
+	var pb_sb := StyleBoxFlat.new()
+	pb_sb.bg_color = Color(0.03, 0.03, 0.03, 0.97)
+	pb_sb.border_color = Color(0.92, 0.72, 0.34, 0.95)
+	pb_sb.set_border_width_all(2)
+	pb_sb.set_content_margin_all(12)
+	pb_panel.add_theme_stylebox_override("panel", pb_sb)
+	pb_prompt_overlay.add_child(pb_panel)
+
+	var pb_vb := VBoxContainer.new()
+	pb_vb.add_theme_constant_override("separation", 8)
+	pb_panel.add_child(pb_vb)
+
+	pb_prompt_title = _menu_label("NEW PERSONAL BEST!", 15, Color(1.0, 0.88, 0.42, 1.0))
+	pb_prompt_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pb_vb.add_child(pb_prompt_title)
+
+	pb_prompt_body = _menu_label("", 11, Color(0.92, 0.88, 0.82, 1.0))
+	pb_prompt_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pb_prompt_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pb_prompt_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pb_vb.add_child(pb_prompt_body)
+
+	var pb_btns := HBoxContainer.new()
+	pb_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	pb_btns.add_theme_constant_override("separation", 22)
+	pb_vb.add_child(pb_btns)
+
+	pb_upload_button = _menu_button("UPLOAD", 13, func(): pb_upload_confirmed.emit(), HORIZONTAL_ALIGNMENT_CENTER)
+	pb_decline_button = _menu_button("DECLINE", 13, func(): pb_upload_declined.emit(), HORIZONTAL_ALIGNMENT_CENTER)
+	pb_btns.add_child(pb_upload_button)
+	pb_btns.add_child(pb_decline_button)
+	pb_upload_button.focus_neighbor_right = pb_upload_button.get_path_to(pb_decline_button)
+	pb_decline_button.focus_neighbor_left = pb_decline_button.get_path_to(pb_upload_button)
+
 func _on_start_nav_pressed() -> void:
 	if _is_in_lobby:
 		start_race.emit()
@@ -1316,6 +1371,8 @@ func hide_all() -> void:
 	menu_panel.visible = false
 	if challenge_panel:
 		challenge_panel.visible = false
+	if pb_prompt_overlay:
+		pb_prompt_overlay.visible = false
 	hud.visible = false
 	scorecard_panel.visible = false
 	spectator_hint.visible = false
@@ -1341,6 +1398,27 @@ func menu_open() -> bool:
 
 func challenge_menu_open() -> bool:
 	return challenge_panel != null and challenge_panel.visible
+
+func pb_prompt_open() -> bool:
+	return pb_prompt_overlay != null and pb_prompt_overlay.visible
+
+func show_pb_upload_prompt(title_text: String, body_text: String) -> void:
+	if pb_prompt_overlay == null:
+		return
+	visible = true
+	if pb_prompt_title:
+		pb_prompt_title.text = title_text
+	if pb_prompt_body:
+		pb_prompt_body.text = body_text
+	pb_prompt_overlay.visible = true
+	hud_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if pb_upload_button:
+		pb_upload_button.call_deferred("grab_focus")
+
+func hide_pb_upload_prompt() -> void:
+	if pb_prompt_overlay:
+		pb_prompt_overlay.visible = false
 
 func show_challenge_menu() -> void:
 	visible = true

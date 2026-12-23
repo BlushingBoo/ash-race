@@ -3,6 +3,7 @@ extends Node3D
 signal finished
 signal fell_out
 signal checkpoint_reached(stand: Vector3)
+signal pickup_collected
 
 const KILN_SCENE := "res://Art/Ancient_Kiln.glb"
 const PYRELIGHT_SCENE := "res://Art/Pyrelight.tscn"
@@ -125,6 +126,8 @@ var _ground_braziers: Array[Node3D] = []
 var last_checkpoint: Vector3 = Vector3(0.0, 0.08, 0.0)
 var checkpoint_reached_index: int = -1
 var deepest_checkpoint_depth: float = 0.0
+var allow_upward_checkpoints: bool = true
+var _pruning_pickups: bool = false
 var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
@@ -810,6 +813,10 @@ func _spawn_pickup(pos: Vector3) -> void:
 	var pickup: Node3D = packed.instantiate()
 	add_child(pickup)
 	pickup.position = pos
+	pickup.tree_exiting.connect(func():
+		if not _pruning_pickups and is_inside_tree() and not is_queued_for_deletion():
+			pickup_collected.emit()
+	)
 	_pickups.append(pickup)
 
 func _validate_all_pickups() -> void:
@@ -819,6 +826,7 @@ func _validate_all_pickups() -> void:
 	var finish_pos: Vector3 = layout.get("finish_position", Vector3.INF)
 	var kept: Array[Node3D] = []
 	_validated_pickup_positions.clear()
+	_pruning_pickups = true
 	for pickup in _pickups:
 		if pickup == null or not is_instance_valid(pickup):
 			continue
@@ -829,6 +837,7 @@ func _validate_all_pickups() -> void:
 			kept.append(pickup)
 			_validated_pickup_positions.append(pos)
 	_pickups = kept
+	_pruning_pickups = false
 
 func respawn_pickups() -> void:
 	var packed := _load_packed("res://Treasure_Pickup.tscn")
@@ -841,6 +850,10 @@ func respawn_pickups() -> void:
 		var pickup: Node3D = packed.instantiate()
 		add_child(pickup)
 		pickup.position = _validated_pickup_positions[i]
+		pickup.tree_exiting.connect(func():
+			if not _pruning_pickups and is_inside_tree() and not is_queued_for_deletion():
+				pickup_collected.emit()
+		)
 		if i < _pickups.size():
 			_pickups[i] = pickup
 		else:
@@ -1689,21 +1702,34 @@ func apply_shared_checkpoint(cp_idx: int, fallback_stand: Vector3, depth_hint: f
 	return stand
 
 func _trigger_checkpoint(idx: int) -> void:
-	if _triggered_checkpoints.has(idx):
-		return
 	if idx < 0 or idx >= _checkpoint_entries.size():
 		return
-	var stand: Vector3 = _checkpoint_entries[idx]["stand"]
-	var d := maxf(0.0, -stand.y)
-	if d <= deepest_checkpoint_depth + 0.5:
+	if allow_upward_checkpoints:
+		if idx == checkpoint_reached_index:
+			return
+		var stand: Vector3 = _checkpoint_entries[idx]["stand"]
+		var d := maxf(0.0, -stand.y)
+		deepest_checkpoint_depth = d
+		checkpoint_reached_index = idx
+		last_checkpoint = stand
+		_triggered_checkpoints.clear()
+		_triggered_checkpoints[idx] = true
+		_checkpoint_dwell.erase(idx)
+		checkpoint_reached.emit(stand)
+		return
+	if _triggered_checkpoints.has(idx):
+		return
+	var stand_tr: Vector3 = _checkpoint_entries[idx]["stand"]
+	var d_tr := maxf(0.0, -stand_tr.y)
+	if d_tr <= deepest_checkpoint_depth + 0.5:
 		_triggered_checkpoints[idx] = true
 		_checkpoint_dwell.erase(idx)
 		return
-	deepest_checkpoint_depth = d
+	deepest_checkpoint_depth = d_tr
 	checkpoint_reached_index = idx
-	last_checkpoint = stand
-	_mark_checkpoints_up_to_depth(d)
-	checkpoint_reached.emit(stand)
+	last_checkpoint = stand_tr
+	_mark_checkpoints_up_to_depth(d_tr)
+	checkpoint_reached.emit(stand_tr)
 
 func _finish_palette(difficulty: int) -> Dictionary:
 	match difficulty:
