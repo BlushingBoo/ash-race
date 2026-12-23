@@ -4,13 +4,13 @@ Ash Race is an unofficial multiplayer descent mod for **Idols of Ash** 1.41. It 
 
 > This repository contains only the mod. It does not include Idols of Ash—you need your own copy of the game.
 
-## Download (v1.1.2)
+## Download (v1.1.3)
 
 Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-race/releases/latest):
 
-- **[AshRace-v1.1.2-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
-- **[AshRace-v1.1.2.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
-- **[AshRace-v1.1.2-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.2-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
+- **[AshRace-v1.1.3-Setup.exe](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.3-Setup.exe)** — *(Windows, recommended)* Auto-detects your Steam `IdolsOfAsh` folder, installs the mod scripts, configures `override.cfg` safely (preserving other mods), and adds an uninstaller in Windows Apps.
+- **[AshRace-v1.1.3.zip](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.3.zip)** — *(Windows, portable)* Extract and run `install.bat`. It auto-detects your Steam `IdolsOfAsh` folder (or place the extracted files next to `idols_of_ash.exe` and run `install.bat`).
+- **[AshRace-v1.1.3-linux.tar.gz](https://github.com/BlushingBoo/ash-race/releases/latest/download/AshRace-v1.1.3-linux.tar.gz)** — *(Linux / Steam Deck)* Extract and run `bash install.sh`. Auto-detects Steam / Flatpak / Proton prefix (and native Linux builds).
 
 ## What the mod adds
 
@@ -23,10 +23,8 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
     - **Ash**: Normal balance, checkpoints every ~230 m
     - **Nightmare**: Nightmare balance, checkpoints every ~345 m (~33% fewer)
     - **Cinder**: Unleashed balance, checkpoints every ~460 m (50% fewer)
-  - **Length** (controls shaft depth and hazards):
-    - **2500m**: 2 centipedes (500 m, 1500 m)
-    - **4000m**: 4 centipedes (500 m, 1500 m, 2500 m, 3500 m)
-    - **6000m**: 6 centipedes (500 m, 1500 m, 2500 m, 3500 m, 4500 m, 5500 m)
+  - **Length** (controls shaft depth):
+    - **2500m**, **4000m**, or **6000m** — all lengths spawn **2 centipedes** (`500 m` and `1500 m`): the second waits dormant until you drop within `1000 m`, and any centipede left more than `1000 m` above you leapfrogs `~750 m` below you onto the opposite wall (prioritizing out-of-line-of-sight spots) until you're within `1000 m` of the finish.
 - Checkpoint bands are spaced evenly across the chosen shaft depth so the finish dais sits one full checkpoint interval below the final band.
 - **Free-For-All**, **Teams**, and **Team Rush** racing modes, with lobby role selection (**Climber** / **Spectator**), team selection (**Ember** / **Ash**), and optional **Lives** limit (`0` = unlimited, `1–99` = out-of-lives elimination ranked by active checkpoint depth, tiebroken by survival time)
 - **Climb of the Day / Week / Month** time trials with **Steam Leaderboards** (**Global**, **Friends**, and **Around Me**):
@@ -46,7 +44,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 1: Windows Installer (recommended)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Run `AshRace-v1.1.2-Setup.exe`.
+2. Run `AshRace-v1.1.3-Setup.exe`.
 3. Confirm your `IdolsOfAsh` folder (auto-detected from Steam) and click **Install**.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -54,7 +52,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 
 ### Option 2: Portable ZIP (`install.bat`)
 1. Start **Idols of Ash** once, then quit, so the game creates its user folder.
-2. Extract `AshRace-v1.1.2.zip`.
+2. Extract `AshRace-v1.1.3.zip`.
 3. Run `install.bat`. It will automatically locate your Steam `IdolsOfAsh` folder. If Steam isn't detected, copy `install.bat`, `override.cfg`, and the `ash_race` folder next to `idols_of_ash.exe` and run `install.bat` again.
 4. Start **Idols of Ash** and open **ASH RACE** from the main menu.
 
@@ -65,7 +63,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
 > - **MicroSD card + internal storage (`compatdata`):** On Steam Deck, if *Idols of Ash* is installed on a microSD card, Steam often stores its Proton `compatdata/<APPID>/` prefix on **internal storage** (`~/.local/share/Steam/steamapps/compatdata/<APPID>/`) instead of on the microSD card. Older versions of `install.sh` (including `v1.0.0`) assumed `compatdata` was on the same drive as the game and could create an unused folder on the microSD card. If the script doesn't place the files in the active prefix, copy the 6 `.gd` scripts manually into the real `compatdata/<APPID>/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Idols of Ash/ash_race/` folder on internal storage (while keeping `override.cfg` next to `idols_of_ash.exe`).
 
 1. Switch **Idols of Ash** to **Proton** in Steam (see above), start it once, then quit, so the prefix and user folder are created.
-2. Extract `AshRace-v1.1.2-linux.tar.gz` and run:
+2. Extract `AshRace-v1.1.3-linux.tar.gz` and run:
    ```bash
    bash install.sh
    ```
