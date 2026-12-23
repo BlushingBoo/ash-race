@@ -611,6 +611,7 @@ func _snap_centipedes_to_surface() -> void:
 			centipede.set_meta("race_spawn", snapped)
 			if centipede.get("original_global_position") != null:
 				centipede.original_global_position = snapped
+		centipede.set_meta("initial_spawn", centipede.global_position)
 		_centipede_monitors[centipede.get_instance_id()] = {
 			"last_pos": centipede.global_position,
 			"stuck_time": 0.0,
@@ -862,6 +863,29 @@ func _pick_previous_band_centipede_spot(space: PhysicsDirectSpaceState3D, checkp
 func begin_respawn_centipede_grace(checkpoint_pos: Vector3, _duration: float = RESPAWN_CENTIPEDE_GRACE_SECONDS, enforce_clearance: bool = false) -> int:
 	if not enforce_clearance:
 		return 0
+	var spawn_pos: Vector3 = layout.get("spawn", Vector3.ZERO)
+	var at_initial_spawn: bool = (checkpoint_reached_index < 0) or (checkpoint_pos.distance_to(spawn_pos) < 12.0)
+	if at_initial_spawn:
+		var reset_count: int = 0
+		for centipede in _centipedes:
+			if centipede == null or not is_instance_valid(centipede):
+				continue
+			var cid: int = centipede.get_instance_id()
+			var init_pos: Vector3 = centipede.get_meta("initial_spawn", centipede.get_meta("race_spawn", centipede.global_position))
+			_centipede_grace.erase(cid)
+			_teleport_centipede(centipede, init_pos)
+			centipede.set_meta("race_spawn", init_pos)
+			_centipede_monitors[cid] = {
+				"last_pos": init_pos,
+				"stuck_time": 0.0,
+				"cooldown": 4.0,
+			}
+			_centipede_leapfrog_cd[cid] = 0.0
+			var should_dormant: bool = (spawn_pos.y - init_pos.y) > CENTIPEDE_WAKE_DEPTH_LEAD
+			_set_centipede_dormant(centipede, should_dormant)
+			reset_count += 1
+		return reset_count
+
 	var world3d := get_world_3d()
 	var space: PhysicsDirectSpaceState3D = world3d.direct_space_state if world3d != null else null
 	var check_radius: float = _respawn_centipede_radius()
