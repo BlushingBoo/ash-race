@@ -2845,7 +2845,7 @@ func _get_challenge_spec(kind: String, dt_override: Dictionary = {}, period_offs
 	var chash := mod_checksum if mod_checksum != "" else "00000000"
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
-	ctx.update(("ash_race:%s:%s:%s" % [kind, period, chash]).to_utf8_buffer())
+	ctx.update(("ash_race:%s:%s" % [kind, period]).to_utf8_buffer())
 	var digest: PackedByteArray = ctx.finish()
 	var raw_u32: int = (int(digest[0]) << 24) | (int(digest[1]) << 16) | (int(digest[2]) << 8) | int(digest[3])
 	var seed_val: int = (abs(raw_u32) % 9000000) + 100000

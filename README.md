@@ -33,7 +33,7 @@ Grab either option from the [Releases page](https://github.com/BlushingBoo/ash-r
   - **Day**: 2500 m, **Ash** difficulty, unlimited lives
   - **Week**: 4000 m, **Nightmare** difficulty, unlimited lives (ISO-8601 week)
   - **Month**: 6000 m, **Cinder** difficulty, unlimited lives
-  - Seeds and leaderboards are derived deterministically from the UTC date/week/month and the mod's 8-character SHA-256 build hash, so everyone on the same build races the exact same shaft and incompatible builds stay on separate boards.
+  - Seeds are derived deterministically from the UTC date/week/month (stable across updates when level generation is unchanged), while Steam leaderboards include the mod's 8-character build hash so incompatible builds stay on separate boards.
   - Personal bests submit automatically from solo **Quick Start**, **Free-For-All**, and regular **Teams** lobbies when seed, difficulty, and length match (**Team Rush** races cannot submit times because checkpoints and lives are shared).
 - **Full controller navigation** across the main menu (`CLIMB LEADERBOARDS` in the top right), Ash Race lobby menu, Leaderboards viewer (**LB/RB** switch tabs, **B** goes back), and results screen.
 - Live depth-based placements, a **Hold-Tab** scorecard with active **Checkpoint** depth, team scores & spectator count, top-center finisher/elimination announcements, and FPS free-cam **Spectate** mode (via lobby role, pause-menu **Surrender**, or post-finish/elimination **Spectate**) with through-terrain climber nameplates
