@@ -692,7 +692,6 @@ func _maintain_centipedes(delta: float) -> void:
 		var pf := centipede.get_node_or_null("Pathfinder")
 		var misses: int = int(pf.pathing_misses_in_a_row) if (pf and pf.get("pathing_misses_in_a_row") != null) else 0
 		var in_progress: bool = bool(pf.path_finding_in_progress) if (pf and pf.get("path_finding_in_progress") != null) else false
-		var dist_to_player := pos.distance_to(player_pos)
 		var truly_stuck := (misses >= 6) or (float(mon["stuck_time"]) >= 22.0 and not in_progress)
 		if truly_stuck and dist_to_player > 28.0 and player_pos.y < -100.0:
 			var target_spot := _pick_centipede_unstuck_spot(space, player_pos, bound_radius)
