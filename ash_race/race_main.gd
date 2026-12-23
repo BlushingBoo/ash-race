@@ -267,16 +267,25 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 		return
+	if ui.pb_prompt_open():
+		var cancel_pb := event.is_action_pressed("ioa_escape") or event.is_action_pressed("ui_cancel")
+		if not cancel_pb and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+			cancel_pb = true
+		if cancel_pb:
+			_on_pb_upload_declined()
+			get_viewport().set_input_as_handled()
+			return
+		if get_viewport().gui_get_focus_owner() == null and (
+			event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+			or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
+		):
+			if ui.pb_upload_button:
+				ui.pb_upload_button.grab_focus()
+			get_viewport().set_input_as_handled()
+			return
+		return
 	if showing_results:
-		if ui.pb_prompt_open():
-			var cancel_pb := event.is_action_pressed("ioa_escape") or event.is_action_pressed("ui_cancel")
-			if not cancel_pb and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
-				cancel_pb = true
-			if cancel_pb:
-				_on_pb_upload_declined()
-				get_viewport().set_input_as_handled()
-				return
-		elif get_viewport().gui_get_focus_owner() == null and (
+		if get_viewport().gui_get_focus_owner() == null and (
 			event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
 			or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")
 		):
@@ -305,11 +314,11 @@ func _input(event: InputEvent) -> void:
 			return
 	if not spectating:
 		return
-	if event.is_action_pressed("ioa_escape") and not ui.menu_open() and not showing_results and not _is_pause_menu_open():
+	if event.is_action_pressed("ioa_escape") and not ui.menu_open() and not ui.pb_prompt_open() and not showing_results and not _is_pause_menu_open():
 		_open_spectator_pause_menu()
 		get_viewport().set_input_as_handled()
 		return
-	if get_tree().paused or ui.menu_open() or _is_pause_menu_open():
+	if get_tree().paused or ui.menu_open() or ui.pb_prompt_open() or _is_pause_menu_open():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := 0.0024
@@ -1978,13 +1987,16 @@ func _finish_enter_spectate() -> void:
 	if ui and ui.menu_panel:
 		ui.menu_panel.visible = false
 		ui.results_box.visible = false
-		ui.hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if not ui.pb_prompt_open():
+			ui.hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not ui.pb_prompt_open():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await get_tree().process_frame
 	if not spectating:
 		return
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not ui.pb_prompt_open():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
 	var world := get_tree().current_scene
@@ -2096,7 +2108,7 @@ func _is_pause_menu_open() -> bool:
 func _update_spectator_camera(delta: float) -> void:
 	if spectate_camera == null or not is_instance_valid(spectate_camera):
 		return
-	if get_tree().paused or ui.menu_open() or _is_pause_menu_open():
+	if get_tree().paused or ui.menu_open() or ui.pb_prompt_open() or _is_pause_menu_open():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
 	if Game.climber and is_instance_valid(Game.climber):
@@ -2396,21 +2408,24 @@ func _on_local_finish() -> void:
 	if local_finished or local_conceded or countdown > 0.0 or local_role != "climber" or local_forfeited:
 		return
 	local_finished = true
-	showing_results = true
+	showing_results = false
 	local_finish_time = race_time
+	var start_pos := Vector3(0.0, -100.0, 0.0)
+	var start_yaw := 0.0
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
 		_spectate_origin_pos = climber.global_position
 		_spectate_origin_yaw = climber.global_rotation.y
 		_has_spectate_origin = true
-		_silence_and_park_climber(climber)
-		_set_results_backdrop_camera(_spectate_origin_pos + Vector3(0.0, 3.5, 0.0), _spectate_origin_yaw)
+		start_pos = _spectate_origin_pos + Vector3(0.0, 5.0, 0.0)
+		start_yaw = _spectate_origin_yaw
 	_play_ember_pickup_sound()
 	if practice_run or not net.connected:
 		net.standings = [{"id": 1, "name": net.local_name(), "time": local_finish_time, "team": local_team}]
 		_on_player_finished_announce(1, net.local_name(), 1, local_finish_time, local_team)
 	else:
 		net.report_finish(local_finish_time)
+	_enter_spectate_mode(start_pos, start_yaw)
 	if not _is_team_rush() and net.steam_available:
 		var finished_ch := _match_active_challenge(race_seed, race_difficulty, race_length)
 		if not finished_ch.is_empty():
@@ -2424,7 +2439,6 @@ func _on_local_finish() -> void:
 			}
 			_log("Checking current PB for %s (%s) before upload prompt" % [String(finished_ch["label"]), bname])
 			net.fetch_user_pb(bname)
-	_refresh_results()
 
 func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -1.0, from_team_rush_elim: bool = false) -> void:
 	if local_conceded or local_finished or local_forfeited or local_role != "climber":
@@ -2432,16 +2446,21 @@ func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -
 	local_conceded = true
 	local_concede_time = override_time if override_time >= 0.0 else race_time
 	local_concede_checkpoint = override_cp_depth if override_cp_depth >= 0.0 else local_checkpoint_depth
-	showing_results = true
+	showing_results = false
+	var start_pos := Vector3(0.0, -100.0, 0.0)
+	var start_yaw := 0.0
 	var climber = Game.climber
 	if climber and is_instance_valid(climber):
 		_spectate_origin_pos = climber.global_position
 		_spectate_origin_yaw = climber.global_rotation.y
 		_has_spectate_origin = true
+		start_pos = _spectate_origin_pos + Vector3(0.0, 5.0, 0.0)
+		start_yaw = _spectate_origin_yaw
 		if climber.hud:
 			climber.hud.unset_to_black()
-		_silence_and_park_climber(climber)
-		_set_results_backdrop_camera(_spectate_origin_pos + Vector3(0.0, 3.5, 0.0), _spectate_origin_yaw)
+	var world := get_tree().current_scene
+	if world and world.get("last_checkpoint") != null:
+		start_pos = Vector3(world.last_checkpoint) + Vector3(0.0, 5.0, 0.0)
 	if not from_team_rush_elim:
 		if practice_run or not net.connected:
 			net.conceded[1] = {
@@ -2453,7 +2472,7 @@ func _on_local_concede(override_cp_depth: float = -1.0, override_time: float = -
 			_on_player_conceded_announce(1, net.local_name(), local_concede_checkpoint, local_concede_time, local_team)
 		else:
 			net.report_concede(local_concede_checkpoint, local_concede_time)
-	_refresh_results()
+	_enter_spectate_mode(start_pos, start_yaw)
 
 func _refresh_results() -> void:
 	if not race_active or not showing_results:
@@ -3007,7 +3026,9 @@ func _on_pb_upload_confirmed() -> void:
 		_pending_pb_upload.clear()
 		_log("Player confirmed upload of %s time %dms to %s" % [ch_label, score_ms, bname])
 		net.submit_leaderboard_score(bname, score_ms)
-	if showing_results:
+	if spectating and not get_tree().paused and not _is_pause_menu_open():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif showing_results:
 		ui.call_deferred("focus_results_default")
 
 func _on_pb_upload_declined() -> void:
@@ -3015,7 +3036,9 @@ func _on_pb_upload_declined() -> void:
 	if not _pending_pb_upload.is_empty():
 		_log("Player declined leaderboard upload for %s" % String(_pending_pb_upload.get("board_name", "")))
 		_pending_pb_upload.clear()
-	if showing_results:
+	if spectating and not get_tree().paused and not _is_pause_menu_open():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif showing_results:
 		ui.call_deferred("focus_results_default")
 
 func _on_leaderboard_submitted(board_name: String, success: bool, score_ms: int, global_rank: int, score_changed: bool) -> void:
