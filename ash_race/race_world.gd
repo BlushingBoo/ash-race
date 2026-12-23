@@ -779,57 +779,118 @@ func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
 	else:
 		_relocate_centipede_cleanly(centipede, dest)
 
-func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RESPAWN_CENTIPEDE_GRACE_SECONDS, enforce_clearance: bool = false) -> int:
-	var grace_sec := maxf(0.1, duration)
+func _respawn_centipede_radius() -> float:
+	var diff: int = int(layout.get("difficulty", 1))
+	if diff == 0:
+		return 500.0
+	if diff == 2:
+		return 375.0
+	return 250.0
+
+func _pick_previous_band_centipede_spot(space: PhysicsDirectSpaceState3D, checkpoint_pos: Vector3, slot_idx: int) -> Vector3:
+	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
+	var bound_radius: float = float(layout.get("max_radius", float(layout.get("shaft_radius", 120.0)) + 12.0))
+	var bottom_y: float = float(layout.get("bottom_y", -3000.0))
+
+	# Respawning on the top spawn overlook: push centipede safely back down to ~460m below spawn.
+	if checkpoint_pos.y >= -100.0:
+		var deep_y: float = maxf(bottom_y + 120.0, -460.0)
+		var c_deep: Vector2 = _local_center_near(Vector3(0.0, deep_y, 0.0))
+		var base_a: float = float(slot_idx) * PI + 0.65
+		if space != null:
+			for k in 6:
+				var a: float = base_a + float(k) * 0.55
+				var inner: Vector3 = Vector3(c_deep.x, deep_y, c_deep.y)
+				var outer: Vector3 = Vector3(c_deep.x + cos(a) * (bound_radius + 24.0), deep_y, c_deep.y + sin(a) * (bound_radius + 24.0))
+				var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inner, outer, 1))
+				if not hit.is_empty():
+					return Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+		var fb_r: float = minf(bound_radius * 0.65, 64.0)
+		return Vector3(c_deep.x + cos(base_a) * fb_r, deep_y, c_deep.y + sin(base_a) * fb_r)
+
+	# Find the closest checkpoint band strictly above the player's respawn band (>80m higher skips sibling checkpoints in the same band).
+	var prev_band_y: float = INF
+	for raw_entry in _checkpoint_entries:
+		var entry: Dictionary = raw_entry
+		var stand: Vector3 = entry.get("stand", Vector3.ZERO)
+		if stand.y > checkpoint_pos.y + 80.0 and stand.y < prev_band_y:
+			prev_band_y = stand.y
+
+	if prev_band_y < INF:
+		var band_entries: Array = []
+		for raw_entry in _checkpoint_entries:
+			var entry: Dictionary = raw_entry
+			var stand: Vector3 = entry.get("stand", Vector3.ZERO)
+			if absf(stand.y - prev_band_y) <= 60.0:
+				band_entries.append(entry)
+		if not band_entries.is_empty():
+			var chosen: Dictionary = band_entries[slot_idx % band_entries.size()]
+			var chosen_stand: Vector3 = chosen.get("stand", Vector3.ZERO)
+			var probe_origin: Vector3 = chosen_stand + Vector3(0.0, 5.0, 0.0)
+			if space != null:
+				var snapped: Vector3 = _find_surface_near(space, probe_origin, 32.0)
+				if snapped != Vector3.INF and snapped.y <= -48.0 and snapped.distance_to(spawn) >= 65.0:
+					return snapped
+				var c_band: Vector2 = chosen.get("center", _local_center_near(chosen_stand))
+				var a_out: float = atan2(chosen_stand.z - c_band.y, chosen_stand.x - c_band.x) + float(slot_idx) * 0.45
+				var inner_b: Vector3 = Vector3(c_band.x, prev_band_y, c_band.y)
+				var outer_b: Vector3 = Vector3(c_band.x + cos(a_out) * (bound_radius + 24.0), prev_band_y, c_band.y + sin(a_out) * (bound_radius + 24.0))
+				var hit_b: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inner_b, outer_b, 1))
+				if not hit_b.is_empty():
+					var cand_b: Vector3 = Vector3(hit_b["position"]) + Vector3(hit_b["normal"]) * 1.5
+					if cand_b.y <= -48.0 and cand_b.distance_to(spawn) >= 65.0:
+						return cand_b
+			return Vector3(chosen_stand.x, minf(-55.0, chosen_stand.y + 4.0), chosen_stand.z)
+
+	# No previous checkpoint band above (respawning at Band 1): move upward to upper-shaft wall safely below spawn overlook.
+	var upper_y: float = clampf(checkpoint_pos.y + 160.0, checkpoint_pos.y + 100.0, -75.0)
+	var c_up: Vector2 = _local_center_near(Vector3(0.0, upper_y, 0.0))
+	var up_base_a: float = float(slot_idx) * PI + 0.9
+	if space != null:
+		for k in 8:
+			var a: float = up_base_a + float(k) * 0.65
+			var inner_u: Vector3 = Vector3(c_up.x, upper_y, c_up.y)
+			var outer_u: Vector3 = Vector3(c_up.x + cos(a) * (bound_radius + 24.0), upper_y, c_up.y + sin(a) * (bound_radius + 24.0))
+			var hit_u: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inner_u, outer_u, 1))
+			if not hit_u.is_empty():
+				var cand_u: Vector3 = Vector3(hit_u["position"]) + Vector3(hit_u["normal"]) * 1.5
+				if cand_u.distance_to(spawn) >= 65.0 and cand_u.distance_to(checkpoint_pos) >= 60.0:
+					return cand_u
+	var up_r: float = minf(bound_radius * 0.65, 62.0)
+	return Vector3(c_up.x + cos(up_base_a) * up_r, upper_y, c_up.y + sin(up_base_a) * up_r)
+
+func begin_respawn_centipede_grace(checkpoint_pos: Vector3, _duration: float = RESPAWN_CENTIPEDE_GRACE_SECONDS, enforce_clearance: bool = false) -> int:
+	if not enforce_clearance:
+		return 0
 	var world3d := get_world_3d()
 	var space: PhysicsDirectSpaceState3D = world3d.direct_space_state if world3d != null else null
-	var delegated := 0
-	var until_ms := Time.get_ticks_msec() + int(round(grace_sec * 1000.0))
+	var check_radius: float = _respawn_centipede_radius()
+	var relocated: int = 0
 
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
-		var cid := centipede.get_instance_id()
-		var head_dist := centipede.global_position.distance_to(checkpoint_pos)
-		var body_dist := _centipede_min_body_dist(centipede, checkpoint_pos)
-		var already_in_grace := _centipede_grace.has(cid) or (centipede.get("_current_state") is _CentipedeGraceRetreatState)
-
-		if not already_in_grace and head_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS and body_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS:
-			continue
+		var cid: int = centipede.get_instance_id()
 		if bool(_centipede_dormant.get(cid, false)):
-			_set_centipede_dormant(centipede, false)
+			continue
+		var head_dist: float = centipede.global_position.distance_to(checkpoint_pos)
+		var body_dist: float = _centipede_min_body_dist(centipede, checkpoint_pos)
+		if head_dist > check_radius and body_dist > check_radius:
+			continue
 
-		var retreat_target := pick_centipede_grace_target(checkpoint_pos, centipede.global_position)
-		if enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE):
-			var clear_spot := _pick_centipede_clearance_spot(space, checkpoint_pos, retreat_target)
-			_relocate_centipede_cleanly(centipede, clear_spot)
-			retreat_target = pick_centipede_grace_target(checkpoint_pos, clear_spot)
-
-		var pf := centipede.get_node_or_null("Pathfinder")
-		if pf and pf.get("pathing_misses_in_a_row") != null:
-			pf.pathing_misses_in_a_row = 0
-
-		var existing_state = centipede.get("_current_state")
-		if already_in_grace and existing_state is _CentipedeGraceRetreatState and not (enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE)):
-			existing_state.checkpoint_pos = checkpoint_pos
-			existing_state.grace_remaining = maxf(float(existing_state.grace_remaining), grace_sec)
-			retreat_target = existing_state.retreat_target
-		else:
-			centipede.set_state(_CentipedeGraceRetreatState.new(self, checkpoint_pos, retreat_target, grace_sec))
-
-		_centipede_grace[cid] = {
-			"until_ms": until_ms,
-			"checkpoint": checkpoint_pos,
-			"target": retreat_target,
-		}
+		var dest: Vector3 = _pick_previous_band_centipede_spot(space, checkpoint_pos, relocated)
+		_centipede_grace.erase(cid)
+		_teleport_centipede(centipede, dest)
+		centipede.set_meta("race_spawn", dest)
 		_centipede_monitors[cid] = {
-			"last_pos": centipede.global_position,
+			"last_pos": dest,
 			"stuck_time": 0.0,
-			"cooldown": grace_sec + 4.0,
+			"cooldown": 8.0,
 		}
-		delegated += 1
+		_centipede_leapfrog_cd[cid] = 4.0
+		relocated += 1
 
-	return delegated
+	return relocated
 
 func _centipede_min_body_dist(centipede: Node3D, point: Vector3) -> float:
 	var best := INF
@@ -1114,6 +1175,25 @@ func _try_spawn_batched_piece(piece: Dictionary, path: String, mat_id: String) -
 	var world_xform: Transform3D = _piece_world_transform(piece)
 	if world_xform.basis.determinant() <= 0.0:
 		return false
+	# Godot 4 MultiMesh does not compute inverse-transpose normals for non-uniformly scaled instances,
+	# which distorts shading and triplanar projection on sloped/beveled meshes (e.g. core cones and circular drums).
+	# Keep non-uniform scaling in MultiMesh only for strictly axis-aligned box/prism meshes.
+	var sx_len: float = world_xform.basis.x.length()
+	var sy_len: float = world_xform.basis.y.length()
+	var sz_len: float = world_xform.basis.z.length()
+	var min_s: float = minf(sx_len, minf(sy_len, sz_len))
+	var max_s: float = maxf(sx_len, maxf(sy_len, sz_len))
+	var is_non_uniform: bool = (min_s <= 0.0001) or ((max_s / min_s) > 1.15)
+	if is_non_uniform:
+		var safe_non_uniform: bool = (
+			path == "res://Art/BlockoutMeshes/TallCube.glb"
+			or path == "proc:iron_truss"
+			or path == "proc:timber_catwalk"
+			or path == "proc:fluted_chute"
+			or (path == "proc:core_shaft" and maxf(sx_len, sz_len) / maxf(0.0001, minf(sx_len, sz_len)) <= 1.15)
+		)
+		if not safe_non_uniform:
+			return false
 	if path.begins_with("proc:"):
 		var blocks = _get_blocks()
 		if blocks == null:
