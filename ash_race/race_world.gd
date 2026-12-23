@@ -15,8 +15,6 @@ const RESPAWN_CENTIPEDE_GRACE_SECONDS := 10.0
 const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 36.0
 const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 14.0
 const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 7.5
-const CENTIPEDE_WAKE_DIST := 1050.0
-const CENTIPEDE_SLEEP_DIST := 1250.0
 const MESH_BATCH_CHUNK_Y := 350.0
 const CLUTTER_VISIBILITY_END := 550.0
 
@@ -136,7 +134,6 @@ var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _centipede_grace: Dictionary = {}
-var _centipede_sleeping: Dictionary = {}
 var _packed_cache: Dictionary = {}
 var _batch_templates: Dictionary = {}
 var _batch_buckets: Dictionary = {}
@@ -216,7 +213,6 @@ func build(p_layout: Dictionary) -> void:
 	_centipedes.clear()
 	_centipede_monitors.clear()
 	_centipede_grace.clear()
-	_centipede_sleeping.clear()
 	_batch_buckets.clear()
 	_batched_piece_count = 0
 	_batched_chunk_count = 0
@@ -588,46 +584,6 @@ func _find_surface_near(space: PhysicsDirectSpaceState3D, origin: Vector3, max_d
 			return Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.4
 	return Vector3.INF
 
-func _stop_node_audio_recursive(node: Node) -> void:
-	if node == null or not is_instance_valid(node):
-		return
-	if node is AudioStreamPlayer3D and node.playing:
-		node.stop()
-	elif node is AudioStreamPlayer and node.playing:
-		node.stop()
-	for ch in node.get_children():
-		_stop_node_audio_recursive(ch)
-
-func _set_centipede_sleeping(centipede: Node3D, sleeping: bool) -> void:
-	if centipede == null or not is_instance_valid(centipede):
-		return
-	var cid: int = centipede.get_instance_id()
-	_centipede_sleeping[cid] = sleeping
-	var target_mode: Node.ProcessMode = Node.PROCESS_MODE_DISABLED if sleeping else Node.PROCESS_MODE_INHERIT
-	centipede.process_mode = target_mode
-	centipede.visible = not sleeping
-	if sleeping:
-		_stop_node_audio_recursive(centipede)
-	var sections: Variant = centipede.get("_body_sections")
-	if sections is Array:
-		var sec_arr: Array = sections
-		for sec in sec_arr:
-			if sec != null and sec.root != null and is_instance_valid(sec.root):
-				var sroot: Node = sec.root
-				if sroot != centipede and not centipede.is_ancestor_of(sroot):
-					if sroot is Node3D:
-						(sroot as Node3D).visible = not sleeping
-					sroot.process_mode = target_mode
-	if not sleeping:
-		var mon: Dictionary = _centipede_monitors.get(cid, {"last_pos": centipede.global_position, "stuck_time": 0.0, "cooldown": 0.0})
-		mon["last_pos"] = centipede.global_position
-		mon["stuck_time"] = 0.0
-		mon["cooldown"] = 4.0
-		_centipede_monitors[cid] = mon
-		var pf: Node = centipede.get_node_or_null("Pathfinder")
-		if pf != null and pf.get("pathing_misses_in_a_row") != null:
-			pf.pathing_misses_in_a_row = 0
-
 func _maintain_centipedes(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
@@ -642,19 +598,6 @@ func _maintain_centipedes(delta: float) -> void:
 		var home: Vector3 = centipede.get_meta("race_spawn", pos)
 		var cid: int = centipede.get_instance_id()
 		var dist_to_player: float = pos.distance_to(player_pos)
-		var is_sleeping: bool = bool(_centipede_sleeping.get(cid, false))
-
-		if not _centipede_grace.has(cid):
-			if not is_sleeping and dist_to_player > CENTIPEDE_SLEEP_DIST:
-				_set_centipede_sleeping(centipede, true)
-				continue
-			if is_sleeping:
-				if dist_to_player <= CENTIPEDE_WAKE_DIST:
-					_set_centipede_sleeping(centipede, false)
-				else:
-					continue
-		elif is_sleeping:
-			_set_centipede_sleeping(centipede, false)
 
 		# Only keep centipedes off the spawn overlook itself and inside the cave bounds — NEVER trap them below -420m!
 		var on_spawn_pad := pos.y > -35.0 or pos.distance_to(spawn) < 55.0
@@ -744,8 +687,6 @@ func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RE
 
 		if not already_in_grace and head_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS and body_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS:
 			continue
-		if bool(_centipede_sleeping.get(cid, false)):
-			_set_centipede_sleeping(centipede, false)
 
 		var retreat_target := pick_centipede_grace_target(checkpoint_pos, centipede.global_position)
 		if enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE):
