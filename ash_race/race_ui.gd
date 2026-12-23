@@ -1209,10 +1209,32 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 	results_box.visible = true
 	if results_title:
 		results_title.text = heading
+	if results_spectate_button:
+		results_spectate_button.visible = true
+		results_spectate_button.disabled = false
 	if results_return_lobby_button:
 		results_return_lobby_button.visible = in_lobby
 	if results_close_button:
 		results_close_button.text = "LEAVE LOBBY" if in_lobby else "BACK TO MENU"
+	if results_spectate_button and results_close_button:
+		if in_lobby and results_return_lobby_button:
+			results_spectate_button.focus_neighbor_left = results_spectate_button.get_path_to(results_close_button)
+			results_spectate_button.focus_neighbor_right = results_spectate_button.get_path_to(results_return_lobby_button)
+			results_return_lobby_button.focus_neighbor_left = results_return_lobby_button.get_path_to(results_spectate_button)
+			results_return_lobby_button.focus_neighbor_right = results_return_lobby_button.get_path_to(results_close_button)
+			results_close_button.focus_neighbor_left = results_close_button.get_path_to(results_return_lobby_button)
+			results_close_button.focus_neighbor_right = results_close_button.get_path_to(results_spectate_button)
+			results_return_lobby_button.focus_neighbor_top = results_return_lobby_button.get_path_to(results_return_lobby_button)
+			results_return_lobby_button.focus_neighbor_bottom = results_return_lobby_button.get_path_to(results_return_lobby_button)
+		else:
+			results_spectate_button.focus_neighbor_left = results_spectate_button.get_path_to(results_close_button)
+			results_spectate_button.focus_neighbor_right = results_spectate_button.get_path_to(results_close_button)
+			results_close_button.focus_neighbor_left = results_close_button.get_path_to(results_spectate_button)
+			results_close_button.focus_neighbor_right = results_close_button.get_path_to(results_spectate_button)
+		results_spectate_button.focus_neighbor_top = results_spectate_button.get_path_to(results_spectate_button)
+		results_spectate_button.focus_neighbor_bottom = results_spectate_button.get_path_to(results_spectate_button)
+		results_close_button.focus_neighbor_top = results_close_button.get_path_to(results_close_button)
+		results_close_button.focus_neighbor_bottom = results_close_button.get_path_to(results_close_button)
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not pb_prompt_open():

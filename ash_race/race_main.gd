@@ -1955,6 +1955,17 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_camera.current = true
 
 	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B debug  •  N names  •  M graph  •  Tab board  •  Esc menu")
+	ui.hide_pb_upload_prompt()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	call_deferred("_finish_enter_spectate")
+
+func _finish_enter_spectate() -> void:
+	if not spectating:
+		return
+	get_tree().paused = false
+	if ui and ui.menu_panel:
+		ui.menu_panel.visible = false
+		ui.results_box.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _safe_park_position() -> Vector3:
@@ -2484,6 +2495,28 @@ func _refresh_results() -> void:
 	var in_lobby := (not practice_run) and bool(net.connected)
 	ui.show_results("\n".join(lines), heading, in_lobby)
 
+func _zero_climber_momentum(climber: Node3D) -> void:
+	if climber == null or not is_instance_valid(climber):
+		return
+	if climber is CharacterBody3D:
+		climber.velocity = Vector3.ZERO
+	if climber.get("LastVelocity") != null:
+		climber.set("LastVelocity", Vector3.ZERO)
+	if climber.get("AirVelocity") != null:
+		climber.set("AirVelocity", Vector3.ZERO)
+	if climber.get("physics_process_velocity_last_frame") != null:
+		climber.set("physics_process_velocity_last_frame", Vector3.ZERO)
+	if climber.get("additional_velocity_next_frame") != null:
+		climber.set("additional_velocity_next_frame", Vector3.ZERO)
+	if climber.get("last_y_velocity_on_last_processed_move_result") != null:
+		climber.set("last_y_velocity_on_last_processed_move_result", 0.0)
+	var rope := climber.get_node_or_null("Rope")
+	if rope != null:
+		for mname in ["detach", "release", "retract", "reset"]:
+			if rope.has_method(mname):
+				rope.call(mname)
+				break
+
 func _respawn() -> void:
 	var climber = Game.climber
 	var world = get_tree().current_scene
@@ -2498,7 +2531,8 @@ func _respawn() -> void:
 		_on_local_concede()
 		return
 	respawning = true
-	climber.velocity = Vector3.ZERO
+	climber.set_physics_process(false)
+	_zero_climber_momentum(climber)
 	var pending_dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
 	if world.has_method("begin_respawn_centipede_grace"):
 		world.begin_respawn_centipede_grace(pending_dest, 11.6, false)
@@ -2510,7 +2544,7 @@ func _respawn() -> void:
 		return
 	climber.health = climber.healthMax
 	climber.lethalDamageHandled = false
-	climber.velocity = Vector3.ZERO
+	_zero_climber_momentum(climber)
 	if world.has_method("respawn_pickups"):
 		world.respawn_pickups()
 	var dest: Vector3 = world.last_checkpoint if world.get("last_checkpoint") != null else Vector3(0.0, 0.08, 0.0)
@@ -2521,6 +2555,9 @@ func _respawn() -> void:
 	climber.global_position = dest
 	if climber.has_method("teleport_to_location"):
 		climber.teleport_to_location(dest)
+	_zero_climber_momentum(climber)
+	climber.set_physics_process(true)
+	call_deferred("_zero_climber_momentum", climber)
 	if climber.hud:
 		climber.hud.unset_to_black()
 	respawning = false
