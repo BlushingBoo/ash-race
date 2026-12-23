@@ -142,6 +142,9 @@ var _world_env: WorldEnvironment = null
 var _base_fog_density := 0.0017
 var _managed_lights: Array[Light3D] = []
 var _light_cull_accum: float = 99.0
+var _desired_light_vis: Dictionary = {}
+var _setting_light_vis: bool = false
+var _external_flip_logs: int = 0
 
 const NO_MAT_OVERRIDE_TOKENS := [
 	"sand_shelf",
@@ -280,24 +283,112 @@ func _post_physics_setup() -> void:
 	_ground_surface_props()
 	_ground_brazier_pillars()
 	_snap_centipedes_to_surface()
-	# Prevent WorldEnvironment's 250m depth snap from fighting our 60-second timed fade.
-	var cleared_env_arrays: int = 0
-	if _world_env and is_instance_valid(_world_env):
-		if _world_env.get("_all_dirlights_in_level") is Array:
-			_world_env._all_dirlights_in_level.clear()
-			cleared_env_arrays += 1
-		for prop in _world_env.get_property_list():
-			var prop_name: String = String(prop.get("name", ""))
-			if prop_name == "_all_dirlights_in_level":
-				continue
-			if prop_name.to_lower().contains("light") and int(prop.get("type", TYPE_NIL)) == TYPE_ARRAY:
-				var arr_val = _world_env.get(prop_name)
-				if arr_val is Array:
-					arr_val.clear()
-					cleared_env_arrays += 1
+	# Prevent WorldEnvironment's native scripts/timers and autoload light lists from flipping visibility.
+	var cleared_env_refs: int = _disable_world_env_scripts(_world_env)
+	var stripped_autoload_refs: int = _strip_autoload_light_refs()
 	_collect_managed_lights()
 	_update_camera_lights()
-	print("[AshRace] Managed lights: %d (cleared %d WorldEnvironment light arrays)" % [_managed_lights.size(), cleared_env_arrays])
+	print("[AshRace] Managed lights: %d (cleared %d WorldEnvironment light refs, stripped %d autoload light refs)" % [_managed_lights.size(), cleared_env_refs, stripped_autoload_refs])
+
+func _disable_world_env_scripts(node: Node) -> int:
+	if node == null or not is_instance_valid(node):
+		return 0
+	var cleared: int = 0
+	node.set_process(false)
+	node.set_physics_process(false)
+	node.set_process_internal(false)
+	node.set_physics_process_internal(false)
+	cleared += _clear_light_containers_on_node(node, true)
+	for ch in node.get_children():
+		cleared += _disable_world_env_subtree(ch)
+	return cleared
+
+func _disable_world_env_subtree(node: Node) -> int:
+	if node == null or not is_instance_valid(node):
+		return 0
+	var cleared: int = 0
+	if node is Timer:
+		var t: Timer = node
+		t.stop()
+		t.autostart = false
+		t.set_process(false)
+		t.set_physics_process(false)
+		t.set_process_internal(false)
+		t.set_physics_process_internal(false)
+	elif node.get_script() != null:
+		node.set_process(false)
+		node.set_physics_process(false)
+		node.set_process_internal(false)
+		node.set_physics_process_internal(false)
+		cleared += _clear_light_containers_on_node(node, true)
+	for ch in node.get_children():
+		cleared += _disable_world_env_subtree(ch)
+	return cleared
+
+func _clear_light_containers_on_node(node: Node, clear_by_name: bool) -> int:
+	var cleared: int = 0
+	for raw_prop in node.get_property_list():
+		var prop: Dictionary = raw_prop
+		var prop_name: String = String(prop.get("name", ""))
+		var prop_type: int = int(prop.get("type", TYPE_NIL))
+		if prop_type != TYPE_ARRAY and prop_type != TYPE_DICTIONARY:
+			continue
+		var usage: int = int(prop.get("usage", 0))
+		if (usage & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0 and not prop_name.to_lower().contains("light"):
+			continue
+		var name_match: bool = clear_by_name and prop_name.to_lower().contains("light")
+		var val: Variant = node.get(prop_name)
+		if val is Array:
+			var arr: Array = val
+			if name_match and not arr.is_empty():
+				cleared += arr.size()
+				arr.clear()
+			else:
+				for i in range(arr.size() - 1, -1, -1):
+					var item: Variant = arr[i]
+					if item is Light3D and is_instance_valid(item) and (clear_by_name or is_ancestor_of(item)):
+						arr.remove_at(i)
+						cleared += 1
+		elif val is Dictionary:
+			var dict: Dictionary = val
+			if name_match and not dict.is_empty():
+				cleared += dict.size()
+				dict.clear()
+			else:
+				var keys_to_erase: Array = []
+				for k in dict.keys():
+					var v: Variant = dict[k]
+					var k_hit: bool = (k is Light3D and is_instance_valid(k) and (clear_by_name or is_ancestor_of(k)))
+					var v_hit: bool = (v is Light3D and is_instance_valid(v) and (clear_by_name or is_ancestor_of(v)))
+					if k_hit or v_hit:
+						keys_to_erase.append(k)
+				for ek in keys_to_erase:
+					dict.erase(ek)
+					cleared += 1
+	return cleared
+
+func _strip_autoload_light_refs() -> int:
+	var root_node: Window = get_tree().root if get_tree() != null else null
+	if root_node == null:
+		return 0
+	var cur_scene: Node = get_tree().current_scene
+	var removed_total: int = 0
+	for ch in root_node.get_children():
+		if ch == null or not is_instance_valid(ch):
+			continue
+		if ch == self or ch == cur_scene:
+			continue
+		var cname: String = String(ch.name)
+		if cname.begins_with("AshRace"):
+			continue
+		var node_removed: int = _clear_light_containers_on_node(ch, false)
+		for sub in ch.get_children():
+			if sub != null and is_instance_valid(sub):
+				node_removed += _clear_light_containers_on_node(sub, false)
+		if node_removed > 0:
+			removed_total += node_removed
+			print("[AshRace] Stripped %d Light3D refs from autoload '%s'" % [node_removed, cname])
+	return removed_total
 
 func _process(delta: float) -> void:
 	if _managed_lights.is_empty():
@@ -310,6 +401,7 @@ func _process(delta: float) -> void:
 
 func _collect_managed_lights() -> void:
 	_managed_lights.clear()
+	_desired_light_vis.clear()
 	_scan_lights_recursive(self)
 
 func _scan_lights_recursive(node: Node) -> void:
@@ -319,62 +411,100 @@ func _scan_lights_recursive(node: Node) -> void:
 	if nname == "Climber" or nname == "RaceCentipede" or nname == "AshRaceSpectatorCamera" or nname == "SpectateFillLight":
 		return
 	if node is Light3D and not (node is DirectionalLight3D):
-		_managed_lights.append(node)
+		var light_node: Light3D = node
+		_managed_lights.append(light_node)
+		var cb: Callable = _on_managed_light_visibility_changed.bind(light_node)
+		if not light_node.visibility_changed.is_connected(cb):
+			light_node.visibility_changed.connect(cb)
 	for ch in node.get_children():
 		_scan_lights_recursive(ch)
 
+func _set_managed_light_visible(light: Light3D, want_vis: bool) -> void:
+	var lid: int = light.get_instance_id()
+	_desired_light_vis[lid] = want_vis
+	if light.visible != want_vis:
+		_setting_light_vis = true
+		light.visible = want_vis
+		_setting_light_vis = false
+
+func _on_managed_light_visibility_changed(light: Light3D) -> void:
+	if _setting_light_vis or not is_inside_tree():
+		return
+	if light == null or not is_instance_valid(light):
+		return
+	var lid: int = light.get_instance_id()
+	if not _desired_light_vis.has(lid):
+		return
+	var want_vis: bool = bool(_desired_light_vis[lid])
+	if light.visible != want_vis:
+		if _external_flip_logs < 5:
+			_external_flip_logs += 1
+			print("[AshRace] Restored external visibility flip on '%s' (%s -> %s)" % [String(light.name), str(light.visible), str(want_vis)])
+		_setting_light_vis = true
+		light.visible = want_vis
+		_setting_light_vis = false
+
 func _update_camera_lights() -> void:
-	var vp := get_viewport()
+	var vp: Viewport = get_viewport()
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
-	var ref_pos := Vector3.ZERO
+	var ref_pos: Vector3 = Vector3.ZERO
 	if cam != null and is_instance_valid(cam):
 		ref_pos = cam.global_position
 	elif Game and Game.climber != null and is_instance_valid(Game.climber):
 		ref_pos = Game.climber.global_position
-	var max_dist_sq: float = 300.0 * 300.0
+	var finish_tier1_sq: float = 2200.0 * 2200.0
+	var finish_tier2_sq: float = 900.0 * 900.0
+	var max_dist_sq: float = 620.0 * 620.0
 	var omni_candidates: Array = []
 	var spot_candidates: Array = []
 	for light in _managed_lights:
 		if light == null or not is_instance_valid(light):
 			continue
 		var d_sq: float = light.global_position.distance_squared_to(ref_pos)
+		var finish_tier: int = int(light.get_meta("finish_tier", 0))
+		if finish_tier == 1:
+			_set_managed_light_visible(light, d_sq <= finish_tier1_sq)
+			continue
+		if finish_tier == 2:
+			_set_managed_light_visible(light, d_sq <= finish_tier2_sq)
+			continue
 		if d_sq > max_dist_sq:
-			if light.visible:
-				light.visible = false
+			_set_managed_light_visible(light, false)
 			continue
 		var score: float = d_sq
 		if light.name == "BiomeAmbientWash":
 			score = d_sq * 0.45
 		else:
-			var parent_node := light.get_parent()
+			var parent_node: Node = light.get_parent()
 			if parent_node != null:
 				var pname: String = String(parent_node.name)
-				if pname.begins_with("CheckpointGroup_") or pname.contains("Finish"):
+				if pname.begins_with("CheckpointGroup_"):
 					score = d_sq * 0.55
+		if light.visible:
+			score *= 0.85
 		var entry: Dictionary = {"light": light, "score": score}
 		if light is OmniLight3D:
 			omni_candidates.append(entry)
 		elif light is SpotLight3D:
 			spot_candidates.append(entry)
 		else:
-			if light.visible:
-				light.visible = false
+			_set_managed_light_visible(light, false)
 	var sort_by_score := func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["score"]) < float(b["score"])
 	omni_candidates.sort_custom(sort_by_score)
 	spot_candidates.sort_custom(sort_by_score)
-	var omni_limit: int = 7
+	var omni_limit: int = 24
 	for i in omni_candidates.size():
-		var ol: Light3D = omni_candidates[i]["light"]
+		var ol_entry: Dictionary = omni_candidates[i]
+		var ol: Light3D = ol_entry["light"]
 		var want_omni: bool = i < omni_limit
-		if ol.visible != want_omni:
-			ol.visible = want_omni
-	var spot_limit: int = 4
+		_set_managed_light_visible(ol, want_omni)
+	var spot_limit: int = 10
 	for i in spot_candidates.size():
-		var sl: Light3D = spot_candidates[i]["light"]
+		var sl_entry: Dictionary = spot_candidates[i]
+		var sl: Light3D = sl_entry["light"]
 		var want_spot: bool = i < spot_limit
-		if sl.visible != want_spot:
-			sl.visible = want_spot
+		_set_managed_light_visible(sl, want_spot)
 
 func arm_finish() -> void:
 	_finish_armed = true
@@ -702,6 +832,7 @@ func _add_environment() -> void:
 		_world_env = env
 		if _world_env.environment:
 			_world_env.environment = _world_env.environment.duplicate()
+		_disable_world_env_scripts(_world_env)
 
 	update_opening_lighting(0.0)
 
@@ -792,8 +923,8 @@ func _spawn_ambient_light(amb: Dictionary) -> void:
 	omni.omni_attenuation = 0.75
 	omni.shadow_enabled = false
 	omni.distance_fade_enabled = true
-	omni.distance_fade_begin = 260.0
-	omni.distance_fade_length = 80.0
+	omni.distance_fade_begin = 460.0
+	omni.distance_fade_length = 140.0
 	add_child(omni)
 
 func _ground_surface_props() -> void:
@@ -1972,18 +2103,25 @@ func _add_finish() -> void:
 		var marker_pos := Vector3(cos(a) * finish_r, 0.0, sin(a) * finish_r)
 		_spawn_scene(KILN_SCENE, marker_pos, Vector3(0.0, -a, 0.0), Vector3(0.58, 0.55, 0.58), finish_root)
 		var mlight := OmniLight3D.new()
+		mlight.name = "FinishBrazierLight_%d" % i
 		mlight.light_color = pal["brazier_color"]
 		mlight.light_energy = float(pal["brazier_energy"])
 		mlight.omni_range = float(pal["brazier_range"])
+		mlight.distance_fade_enabled = true
+		mlight.distance_fade_begin = 600.0
+		mlight.distance_fade_length = 250.0
+		mlight.set_meta("finish_tier", 2)
 		mlight.position = marker_pos + Vector3(0.0, 3.2, 0.0)
 		finish_root.add_child(mlight)
 
 	for i in 4:
 		var a := TAU * float(i) / 4.0 + PI * 0.25
 		var hall_light := OmniLight3D.new()
+		hall_light.name = "FinishHallLight_%d" % i
 		hall_light.light_color = pal["hall_color"]
 		hall_light.light_energy = float(pal["hall_energy"])
 		hall_light.omni_range = float(pal["hall_range"])
+		hall_light.set_meta("finish_tier", 1)
 		hall_light.position = Vector3(cos(a) * 42.0, 18.0, sin(a) * 42.0)
 		finish_root.add_child(hall_light)
 
@@ -1993,15 +2131,18 @@ func _add_finish() -> void:
 	beacon.light_color = pal["beacon_color"]
 	beacon.light_energy = float(pal["beacon_energy"])
 	beacon.omni_range = float(pal["beacon_range"])
+	beacon.set_meta("finish_tier", 1)
 	beacon.position = Vector3(0.0, float(pal["beacon_y"]), 0.0)
 	finish_root.add_child(beacon)
 
 	var pool := SpotLight3D.new()
+	pool.name = "FinishPoolLight"
 	pool.light_color = pal["spot_color"]
 	pool.light_energy = float(pal["spot_energy"])
 	pool.spot_range = 44.0
 	pool.spot_angle = 68.0
 	pool.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	pool.set_meta("finish_tier", 1)
 	pool.position = Vector3(0.0, 24.0, 0.0)
 	finish_root.add_child(pool)
 

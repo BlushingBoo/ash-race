@@ -1976,6 +1976,10 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spec_light.omni_range = 55.0
 	spec_light.omni_attenuation = 0.85
 	spec_light.shadow_enabled = false
+	spec_light.visibility_changed.connect(func():
+		if is_instance_valid(spec_light) and spec_light.is_inside_tree() and not spec_light.visible:
+			spec_light.visible = true
+	)
 	spectate_camera.add_child(spec_light)
 
 	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B debug  •  N names  •  M graph  •  Tab board  •  Esc menu")
@@ -2045,6 +2049,26 @@ func _silence_climber_audio() -> void:
 		if (player is AudioStreamPlayer or player is AudioStreamPlayer3D) and player.playing:
 			player.stop()
 
+func _disable_climber_children_recursive(node: Node) -> void:
+	for ch in node.get_children():
+		if ch == null or not is_instance_valid(ch):
+			continue
+		var cname: String = String(ch.name)
+		if cname == "Hud" or cname == "PauseMenuUi":
+			continue
+		if ch is Timer:
+			var t: Timer = ch
+			t.stop()
+			t.autostart = false
+			t.set_process(false)
+			t.set_physics_process(false)
+		elif ch.get_script() != null:
+			ch.set_process(false)
+			ch.set_physics_process(false)
+			ch.set_process_input(false)
+			ch.set_process_unhandled_input(false)
+		_disable_climber_children_recursive(ch)
+
 func _silence_and_park_climber(climber: Node3D) -> void:
 	if climber == null or not is_instance_valid(climber):
 		return
@@ -2057,6 +2081,7 @@ func _silence_and_park_climber(climber: Node3D) -> void:
 	if rope:
 		rope.set_physics_process(false)
 		rope.set_process(false)
+	_disable_climber_children_recursive(climber)
 	if climber is CollisionObject3D:
 		climber.collision_layer = 0
 		climber.collision_mask = 0
@@ -2424,6 +2449,10 @@ func _set_results_backdrop_camera(pos: Vector3, yaw: float) -> void:
 	spec_light.omni_range = 55.0
 	spec_light.omni_attenuation = 0.85
 	spec_light.shadow_enabled = false
+	spec_light.visibility_changed.connect(func():
+		if is_instance_valid(spec_light) and spec_light.is_inside_tree() and not spec_light.visible:
+			spec_light.visible = true
+	)
 	spectate_camera.add_child(spec_light)
 
 func _on_local_finish() -> void:
