@@ -983,8 +983,14 @@ func _ready() -> void:
 	pb_decline_button = _menu_button("DECLINE", 13, func(): pb_upload_declined.emit(), HORIZONTAL_ALIGNMENT_CENTER)
 	pb_btns.add_child(pb_upload_button)
 	pb_btns.add_child(pb_decline_button)
+	pb_upload_button.focus_neighbor_left = pb_upload_button.get_path_to(pb_decline_button)
 	pb_upload_button.focus_neighbor_right = pb_upload_button.get_path_to(pb_decline_button)
+	pb_upload_button.focus_neighbor_top = pb_upload_button.get_path_to(pb_upload_button)
+	pb_upload_button.focus_neighbor_bottom = pb_upload_button.get_path_to(pb_upload_button)
 	pb_decline_button.focus_neighbor_left = pb_decline_button.get_path_to(pb_upload_button)
+	pb_decline_button.focus_neighbor_right = pb_decline_button.get_path_to(pb_upload_button)
+	pb_decline_button.focus_neighbor_top = pb_decline_button.get_path_to(pb_decline_button)
+	pb_decline_button.focus_neighbor_bottom = pb_decline_button.get_path_to(pb_decline_button)
 
 func _on_start_nav_pressed() -> void:
 	if _is_in_lobby:
