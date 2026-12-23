@@ -264,9 +264,9 @@ const FINISH_ARENAS := [
 ]
 
 const DIFFICULTIES := {
-	0: {"name": "Cinder", "depth": 6000.0, "bay": 50.5, "radius": 158.0, "cp_every": 460.0, "heals_every": 90.0, "centipede": true, "centipede_depths": [500.0, 1500.0, 2500.0, 3500.0, 4500.0, 5500.0], "fog": 0.0015},
+	0: {"name": "Cinder", "depth": 6000.0, "bay": 50.5, "radius": 158.0, "cp_every": 460.0, "heals_every": 90.0, "centipede": true, "centipede_depths": [500.0, 1500.0], "fog": 0.0015},
 	1: {"name": "Ash", "depth": 2500.0, "bay": 43.0, "radius": 146.0, "cp_every": 230.0, "heals_every": 75.0, "centipede": true, "centipede_depths": [500.0, 1500.0], "fog": 0.0017},
-	2: {"name": "Nightmare", "depth": 4000.0, "bay": 44.5, "radius": 138.0, "cp_every": 345.0, "heals_every": 85.0, "centipede": true, "centipede_depths": [500.0, 1500.0, 2500.0, 3500.0], "fog": 0.002},
+	2: {"name": "Nightmare", "depth": 4000.0, "bay": 44.5, "radius": 138.0, "cp_every": 345.0, "heals_every": 85.0, "centipede": true, "centipede_depths": [500.0, 1500.0], "fog": 0.002},
 }
 
 func difficulty_name(difficulty: int) -> String:

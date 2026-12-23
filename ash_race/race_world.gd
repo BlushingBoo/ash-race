@@ -15,6 +15,11 @@ const RESPAWN_CENTIPEDE_GRACE_SECONDS := 10.0
 const RESPAWN_CENTIPEDE_AFFECT_RADIUS := 36.0
 const RESPAWN_CENTIPEDE_MIN_CLEARANCE := 14.0
 const RESPAWN_CENTIPEDE_BODY_CLEARANCE := 7.5
+const CENTIPEDE_WAKE_DEPTH_LEAD := 1000.0
+const CENTIPEDE_LEAPFROG_LEAD := 1000.0
+const CENTIPEDE_LEAPFROG_BELOW := 750.0
+const CENTIPEDE_LEAPFROG_FINISH_STOP := 1000.0
+const CENTIPEDE_LEAPFROG_COOLDOWN := 3.0
 const MESH_BATCH_CHUNK_Y := 350.0
 const CLUTTER_VISIBILITY_END := 550.0
 
@@ -134,6 +139,8 @@ var _finish_armed := false
 var _centipedes: Array[Node3D] = []
 var _centipede_monitors: Dictionary = {}
 var _centipede_grace: Dictionary = {}
+var _centipede_dormant: Dictionary = {}
+var _centipede_leapfrog_cd: Dictionary = {}
 var _packed_cache: Dictionary = {}
 var _batch_templates: Dictionary = {}
 var _batch_buckets: Dictionary = {}
@@ -213,6 +220,8 @@ func build(p_layout: Dictionary) -> void:
 	_centipedes.clear()
 	_centipede_monitors.clear()
 	_centipede_grace.clear()
+	_centipede_dormant.clear()
+	_centipede_leapfrog_cd.clear()
 	_batch_buckets.clear()
 	_batched_piece_count = 0
 	_batched_chunk_count = 0
@@ -547,10 +556,51 @@ func _tune_centipede(centipede: Node3D) -> void:
 	if pf.get("follow_path_height") != null:
 		pf.follow_path_height = 1.35
 
+func _stop_node_audio_recursive(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is AudioStreamPlayer3D and node.playing:
+		node.stop()
+	elif node is AudioStreamPlayer and node.playing:
+		node.stop()
+	for ch in node.get_children():
+		_stop_node_audio_recursive(ch)
+
+func _set_centipede_dormant(centipede: Node3D, dormant: bool) -> void:
+	if centipede == null or not is_instance_valid(centipede):
+		return
+	var cid: int = centipede.get_instance_id()
+	_centipede_dormant[cid] = dormant
+	var target_mode: Node.ProcessMode = Node.PROCESS_MODE_DISABLED if dormant else Node.PROCESS_MODE_INHERIT
+	centipede.process_mode = target_mode
+	centipede.visible = not dormant
+	if dormant:
+		_stop_node_audio_recursive(centipede)
+	var sections: Variant = centipede.get("_body_sections")
+	if sections is Array:
+		var sec_arr: Array = sections
+		for sec in sec_arr:
+			if sec != null and sec.root != null and is_instance_valid(sec.root):
+				var sroot: Node = sec.root
+				if sroot != centipede and not centipede.is_ancestor_of(sroot):
+					if sroot is Node3D:
+						(sroot as Node3D).visible = not dormant
+					sroot.process_mode = target_mode
+	if not dormant:
+		var mon: Dictionary = _centipede_monitors.get(cid, {"last_pos": centipede.global_position, "stuck_time": 0.0, "cooldown": 0.0})
+		mon["last_pos"] = centipede.global_position
+		mon["stuck_time"] = 0.0
+		mon["cooldown"] = 4.0
+		_centipede_monitors[cid] = mon
+		var pf: Node = centipede.get_node_or_null("Pathfinder")
+		if pf != null and pf.get("pathing_misses_in_a_row") != null:
+			pf.pathing_misses_in_a_row = 0
+
 func _snap_centipedes_to_surface() -> void:
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return
+	var spawn_pos: Vector3 = layout.get("spawn", Vector3.ZERO)
 	for centipede in _centipedes:
 		if centipede == null or not is_instance_valid(centipede):
 			continue
@@ -566,6 +616,8 @@ func _snap_centipedes_to_surface() -> void:
 			"stuck_time": 0.0,
 			"cooldown": 0.0,
 		}
+		if spawn_pos.y - centipede.global_position.y > CENTIPEDE_WAKE_DEPTH_LEAD:
+			_set_centipede_dormant(centipede, true)
 
 func _find_surface_near(space: PhysicsDirectSpaceState3D, origin: Vector3, max_dist: float) -> Vector3:
 	# Probe radially outward toward the continuous outer cavern wall first, then downward and sideways.
@@ -584,11 +636,46 @@ func _find_surface_near(space: PhysicsDirectSpaceState3D, origin: Vector3, max_d
 			return Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.4
 	return Vector3.INF
 
+func _pick_centipede_leapfrog_spot(space: PhysicsDirectSpaceState3D, player_pos: Vector3, bound_radius: float, finish_y: float) -> Vector3:
+	var min_y: float = finish_y + 200.0
+	var target_y: float = maxf(finish_y + 220.0, player_pos.y - CENTIPEDE_LEAPFROG_BELOW)
+	var p_center: Vector2 = _local_center_near(player_pos)
+	var p_off: Vector2 = Vector2(player_pos.x - p_center.x, player_pos.z - p_center.y)
+	var opposite_a: float = atan2(-p_off.y, -p_off.x) if p_off.length_squared() > 4.0 else randf_range(0.0, TAU)
+	var t_center: Vector2 = _local_center_near(Vector3(0.0, target_y, 0.0))
+	var player_eye: Vector3 = player_pos + Vector3(0.0, 1.4, 0.0)
+	var fallback_spot: Vector3 = Vector3.INF
+	var angle_offsets: Array[float] = [0.0, 0.25, -0.25, 0.55, -0.55, 0.90, -0.90, 1.30, -1.30]
+	var y_offsets: Array[float] = [0.0, -45.0, 45.0]
+	for y_off in y_offsets:
+		var probe_y: float = maxf(min_y, target_y + y_off)
+		for a_off in angle_offsets:
+			var a: float = opposite_a + a_off
+			var inner: Vector3 = Vector3(t_center.x, probe_y, t_center.y)
+			var outer: Vector3 = Vector3(t_center.x + cos(a) * (bound_radius + 32.0), probe_y, t_center.y + sin(a) * (bound_radius + 32.0))
+			var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(inner, outer, 1))
+			if hit.is_empty():
+				continue
+			var spot: Vector3 = Vector3(hit["position"]) + Vector3(hit["normal"]) * 1.5
+			if fallback_spot == Vector3.INF:
+				fallback_spot = spot
+			var los_hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(player_eye, spot, 1))
+			if not los_hit.is_empty() and Vector3(los_hit["position"]).distance_squared_to(spot) > 9.0:
+				return spot
+	if fallback_spot != Vector3.INF:
+		return fallback_spot
+	var fb_r: float = minf(bound_radius * 0.72, 95.0)
+	return Vector3(t_center.x + cos(opposite_a) * fb_r, target_y, t_center.y + sin(opposite_a) * fb_r)
+
 func _maintain_centipedes(delta: float) -> void:
+	if not Game.climber.visible:
+		return
 	var space := get_world_3d().direct_space_state
 	var spawn: Vector3 = layout.get("spawn", Vector3.ZERO)
 	var bound_radius: float = float(layout.get("max_radius", float(layout["shaft_radius"]) + 12.0))
 	var bottom_y: float = float(layout.get("bottom_y", -3000.0))
+	var finish_pos: Vector3 = layout.get("finish_position", Vector3(0.0, bottom_y + 8.0, 0.0))
+	var finish_y: float = finish_pos.y
 	var player_pos: Vector3 = Game.climber.global_position
 
 	for centipede in _centipedes:
@@ -597,6 +684,28 @@ func _maintain_centipedes(delta: float) -> void:
 		var pos := centipede.global_position
 		var home: Vector3 = centipede.get_meta("race_spawn", pos)
 		var cid: int = centipede.get_instance_id()
+		if bool(_centipede_dormant.get(cid, false)):
+			if (player_pos.y - pos.y) <= CENTIPEDE_WAKE_DEPTH_LEAD:
+				_set_centipede_dormant(centipede, false)
+			else:
+				continue
+		var lf_cd: float = float(_centipede_leapfrog_cd.get(cid, 0.0))
+		if lf_cd > 0.0:
+			lf_cd = maxf(0.0, lf_cd - delta)
+			_centipede_leapfrog_cd[cid] = lf_cd
+		if not _centipede_grace.has(cid) and lf_cd <= 0.0 and space != null:
+			if (pos.y - player_pos.y) > CENTIPEDE_LEAPFROG_LEAD:
+				if (player_pos.y - finish_y) > CENTIPEDE_LEAPFROG_FINISH_STOP:
+					var dest: Vector3 = _pick_centipede_leapfrog_spot(space, player_pos, bound_radius, finish_y)
+					_teleport_centipede(centipede, dest)
+					centipede.set_meta("race_spawn", dest)
+					_centipede_monitors[cid] = {
+						"last_pos": dest,
+						"stuck_time": 0.0,
+						"cooldown": 10.0,
+					}
+					_centipede_leapfrog_cd[cid] = CENTIPEDE_LEAPFROG_COOLDOWN
+					continue
 		var dist_to_player: float = pos.distance_to(player_pos)
 
 		# Only keep centipedes off the spawn overlook itself and inside the cave bounds — NEVER trap them below -420m!
@@ -668,7 +777,7 @@ func _teleport_centipede(centipede: Node3D, dest: Vector3) -> void:
 	if centipede.has_method("try_to_teleport_to_location"):
 		centipede.try_to_teleport_to_location(dest)
 	else:
-		centipede.global_position = dest
+		_relocate_centipede_cleanly(centipede, dest)
 
 func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RESPAWN_CENTIPEDE_GRACE_SECONDS, enforce_clearance: bool = false) -> int:
 	var grace_sec := maxf(0.1, duration)
@@ -687,6 +796,8 @@ func begin_respawn_centipede_grace(checkpoint_pos: Vector3, duration: float = RE
 
 		if not already_in_grace and head_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS and body_dist > RESPAWN_CENTIPEDE_AFFECT_RADIUS:
 			continue
+		if bool(_centipede_dormant.get(cid, false)):
+			_set_centipede_dormant(centipede, false)
 
 		var retreat_target := pick_centipede_grace_target(checkpoint_pos, centipede.global_position)
 		if enforce_clearance and (head_dist < RESPAWN_CENTIPEDE_MIN_CLEARANCE or body_dist < RESPAWN_CENTIPEDE_BODY_CLEARANCE):
