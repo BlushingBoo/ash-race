@@ -611,6 +611,9 @@ func attach_grounded_brazier_light(parent: Node3D, light_spec: Dictionary) -> vo
 	omni.omni_range = rng_m
 	omni.omni_attenuation = 0.85
 	omni.shadow_enabled = false
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 220.0
+	omni.distance_fade_length = 60.0
 	omni.position = Vector3(0.0, 0.95 if btype == "iron_cage_ring" else 0.55, 0.0)
 	holder.add_child(omni)
 

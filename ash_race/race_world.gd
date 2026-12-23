@@ -264,7 +264,7 @@ func _post_physics_setup() -> void:
 	if not is_inside_tree():
 		return
 	var climber := get_node_or_null("Climber")
-	if climber and is_instance_valid(climber):
+	if climber and is_instance_valid(climber) and climber.visible:
 		var cleared := safe_stand_position(climber.global_position, climber)
 		climber.global_position = cleared
 		layout["spawn"] = cleared
@@ -697,6 +697,9 @@ func _spawn_ambient_light(amb: Dictionary) -> void:
 	omni.omni_range = clampf(float(amb.get("range", 130.0)), 80.0, 175.0)
 	omni.omni_attenuation = 0.75
 	omni.shadow_enabled = false
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 260.0
+	omni.distance_fade_length = 80.0
 	add_child(omni)
 
 func _ground_surface_props() -> void:

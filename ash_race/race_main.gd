@@ -1969,6 +1969,14 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	spectate_pitch = -0.35
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
+	var spec_light := OmniLight3D.new()
+	spec_light.name = "SpectateFillLight"
+	spec_light.light_color = Color(0.92, 0.88, 0.82)
+	spec_light.light_energy = 0.55
+	spec_light.omni_range = 95.0
+	spec_light.omni_attenuation = 0.85
+	spec_light.shadow_enabled = false
+	spectate_camera.add_child(spec_light)
 
 	ui.set_spectator_hint(true, "SPECTATE  •  WASD move  •  Shift fast  •  B debug  •  N names  •  M graph  •  Tab board  •  Esc menu")
 	ui.hide_pb_upload_prompt()
@@ -2409,6 +2417,14 @@ func _set_results_backdrop_camera(pos: Vector3, yaw: float) -> void:
 	spectate_pitch = -0.35
 	spectate_camera.rotation = Vector3(spectate_pitch, spectate_yaw, 0.0)
 	spectate_camera.current = true
+	var spec_light := OmniLight3D.new()
+	spec_light.name = "SpectateFillLight"
+	spec_light.light_color = Color(0.92, 0.88, 0.82)
+	spec_light.light_energy = 0.55
+	spec_light.omni_range = 95.0
+	spec_light.omni_attenuation = 0.85
+	spec_light.shadow_enabled = false
+	spectate_camera.add_child(spec_light)
 
 func _on_local_finish() -> void:
 	if local_finished or local_conceded or countdown > 0.0 or local_role != "climber" or local_forfeited:
