@@ -942,6 +942,7 @@ func _ready() -> void:
 	pb_prompt_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pb_prompt_overlay.color = Color(0.0, 0.0, 0.0, 0.65)
 	pb_prompt_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	pb_prompt_overlay.z_index = 100
 	pb_prompt_overlay.visible = false
 	hud_root.add_child(pb_prompt_overlay)
 
@@ -1208,7 +1209,8 @@ func show_results(text: String, heading: String = "RACE RESULTS", in_lobby: bool
 		results_close_button.text = "LEAVE LOBBY" if in_lobby else "BACK TO MENU"
 	results.text = text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	call_deferred("focus_results_default")
+	if not pb_prompt_open():
+		call_deferred("focus_results_default")
 
 func set_spectator_hint(show: bool, text: String = "") -> void:
 	spectator_hint.visible = show
@@ -1410,6 +1412,8 @@ func show_pb_upload_prompt(title_text: String, body_text: String) -> void:
 		pb_prompt_title.text = title_text
 	if pb_prompt_body:
 		pb_prompt_body.text = body_text
+	if pb_prompt_overlay.get_parent() == hud_root:
+		hud_root.move_child(pb_prompt_overlay, hud_root.get_child_count() - 1)
 	pb_prompt_overlay.visible = true
 	hud_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
