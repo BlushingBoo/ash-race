@@ -140,6 +140,8 @@ var _mirrored_shapes: Dictionary = {}
 var _blocks = null
 var _world_env: WorldEnvironment = null
 var _base_fog_density := 0.0017
+var _managed_lights: Array[Light3D] = []
+var _light_cull_accum: float = 99.0
 
 const NO_MAT_OVERRIDE_TOKENS := [
 	"sand_shelf",
@@ -279,8 +281,100 @@ func _post_physics_setup() -> void:
 	_ground_brazier_pillars()
 	_snap_centipedes_to_surface()
 	# Prevent WorldEnvironment's 250m depth snap from fighting our 60-second timed fade.
-	if _world_env and _world_env.get("_all_dirlights_in_level") is Array:
-		_world_env._all_dirlights_in_level.clear()
+	var cleared_env_arrays: int = 0
+	if _world_env and is_instance_valid(_world_env):
+		if _world_env.get("_all_dirlights_in_level") is Array:
+			_world_env._all_dirlights_in_level.clear()
+			cleared_env_arrays += 1
+		for prop in _world_env.get_property_list():
+			var prop_name: String = String(prop.get("name", ""))
+			if prop_name == "_all_dirlights_in_level":
+				continue
+			if prop_name.to_lower().contains("light") and int(prop.get("type", TYPE_NIL)) == TYPE_ARRAY:
+				var arr_val = _world_env.get(prop_name)
+				if arr_val is Array:
+					arr_val.clear()
+					cleared_env_arrays += 1
+	_collect_managed_lights()
+	_update_camera_lights()
+	print("[AshRace] Managed lights: %d (cleared %d WorldEnvironment light arrays)" % [_managed_lights.size(), cleared_env_arrays])
+
+func _process(delta: float) -> void:
+	if _managed_lights.is_empty():
+		return
+	_light_cull_accum += delta
+	if _light_cull_accum < 0.10:
+		return
+	_light_cull_accum = 0.0
+	_update_camera_lights()
+
+func _collect_managed_lights() -> void:
+	_managed_lights.clear()
+	_scan_lights_recursive(self)
+
+func _scan_lights_recursive(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var nname: String = String(node.name)
+	if nname == "Climber" or nname == "RaceCentipede" or nname == "AshRaceSpectatorCamera" or nname == "SpectateFillLight":
+		return
+	if node is Light3D and not (node is DirectionalLight3D):
+		_managed_lights.append(node)
+	for ch in node.get_children():
+		_scan_lights_recursive(ch)
+
+func _update_camera_lights() -> void:
+	var vp := get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var ref_pos := Vector3.ZERO
+	if cam != null and is_instance_valid(cam):
+		ref_pos = cam.global_position
+	elif Game and Game.climber != null and is_instance_valid(Game.climber):
+		ref_pos = Game.climber.global_position
+	var max_dist_sq: float = 300.0 * 300.0
+	var omni_candidates: Array = []
+	var spot_candidates: Array = []
+	for light in _managed_lights:
+		if light == null or not is_instance_valid(light):
+			continue
+		var d_sq: float = light.global_position.distance_squared_to(ref_pos)
+		if d_sq > max_dist_sq:
+			if light.visible:
+				light.visible = false
+			continue
+		var score: float = d_sq
+		if light.name == "BiomeAmbientWash":
+			score = d_sq * 0.45
+		else:
+			var parent_node := light.get_parent()
+			if parent_node != null:
+				var pname: String = String(parent_node.name)
+				if pname.begins_with("CheckpointGroup_") or pname.contains("Finish"):
+					score = d_sq * 0.55
+		var entry: Dictionary = {"light": light, "score": score}
+		if light is OmniLight3D:
+			omni_candidates.append(entry)
+		elif light is SpotLight3D:
+			spot_candidates.append(entry)
+		else:
+			if light.visible:
+				light.visible = false
+	var sort_by_score := func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["score"]) < float(b["score"])
+	omni_candidates.sort_custom(sort_by_score)
+	spot_candidates.sort_custom(sort_by_score)
+	var omni_limit: int = 7
+	for i in omni_candidates.size():
+		var ol: Light3D = omni_candidates[i]["light"]
+		var want_omni: bool = i < omni_limit
+		if ol.visible != want_omni:
+			ol.visible = want_omni
+	var spot_limit: int = 4
+	for i in spot_candidates.size():
+		var sl: Light3D = spot_candidates[i]["light"]
+		var want_spot: bool = i < spot_limit
+		if sl.visible != want_spot:
+			sl.visible = want_spot
 
 func arm_finish() -> void:
 	_finish_armed = true

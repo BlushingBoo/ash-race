@@ -1972,8 +1972,8 @@ func _enter_spectate_mode(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	var spec_light := OmniLight3D.new()
 	spec_light.name = "SpectateFillLight"
 	spec_light.light_color = Color(0.92, 0.88, 0.82)
-	spec_light.light_energy = 0.55
-	spec_light.omni_range = 95.0
+	spec_light.light_energy = 0.25
+	spec_light.omni_range = 55.0
 	spec_light.omni_attenuation = 0.85
 	spec_light.shadow_enabled = false
 	spectate_camera.add_child(spec_light)
@@ -2420,8 +2420,8 @@ func _set_results_backdrop_camera(pos: Vector3, yaw: float) -> void:
 	var spec_light := OmniLight3D.new()
 	spec_light.name = "SpectateFillLight"
 	spec_light.light_color = Color(0.92, 0.88, 0.82)
-	spec_light.light_energy = 0.55
-	spec_light.omni_range = 95.0
+	spec_light.light_energy = 0.25
+	spec_light.omni_range = 55.0
 	spec_light.omni_attenuation = 0.85
 	spec_light.shadow_enabled = false
 	spectate_camera.add_child(spec_light)
