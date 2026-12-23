@@ -2939,7 +2939,7 @@ func _on_leaderboard_user_pb_loaded(board_name: String, has_pb: bool, pb_ms: int
 	var ch_period: String = String(_pending_pb_upload.get("period", ""))
 	var new_str: String = ui.format_time(float(new_ms) / 1000.0)
 	var prev_line := ("Previous PB: %s" % ui.format_time(float(pb_ms) / 1000.0)) if (has_pb and pb_ms > 0) else "No previous PB recorded"
-	var body_txt := "%s (%s)\nNew time: %s\n%s\n\nUpload this time to the Steam leaderboard?" % [ch_label, ch_period, new_str, prev_line]
+	var body_txt := "%s (%s)\nNew time: %s\n%s\n\nWould you like to upload your new personal best to the leaderboards?" % [ch_label, ch_period, new_str, prev_line]
 	ui.show_pb_upload_prompt("NEW PERSONAL BEST!", body_txt)
 
 func _on_pb_upload_confirmed() -> void:
